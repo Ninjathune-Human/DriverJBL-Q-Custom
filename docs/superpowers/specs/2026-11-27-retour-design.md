@@ -80,8 +80,7 @@ Sources : `QuantumServer.dll`, classes `QEService.Q600Series/ProductQ600`, `Micr
    - Les tampons ont la taille annoncée par `FeatureReportByteLength` ou `InputReportByteLength`, l'identifiant étant à l'octet 0.
 3. **Écoute** : un seul fil secondaire lit en asynchrone (`ReadFile` en mode overlapped) les rapports d'entrée de toutes les collections retenues, et attend sur leurs événements plus un événement d'arrêt (`WaitForMultipleObjects`). Un rapport `0x09` avec une valeur non nulle est transmis à la fenêtre (`PostMessage`).
 4. **Envoi** : à chaque connexion du casque, minuteur unique de 100 ms, puis :
-   - lecture `0x5C` ;
-   - si la valeur diffère du niveau choisi, écriture `0x5D` + niveau.
+   - écriture `0x5D` + niveau, sans condition (corrigé le 28/11/2026 : la lecture `0x5C` préalable empêchait l'envoi, le dongle annonçant le bon niveau alors que le casque ne l'appliquait pas ; QuantumENGINE renvoie lui aussi sans comparer).
    - Même séquence au démarrage, au branchement du dongle et au réveil, si `GET 0x68` indique un casque connecté.
 5. **Débranchement** : fermeture des handles, arrêt du fil d'écoute, état « Dongle absent ». Les rafales de `WM_DEVICECHANGE` sont regroupées par un minuteur unique de 500 ms avant une nouvelle recherche.
 6. **Redémarrage de l'Explorateur** : sur le message `TaskbarCreated`, l'icône est recréée.

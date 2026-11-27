@@ -155,11 +155,9 @@ static void settings_first_run(void)
 /* Envoie le niveau enregistre, sauf si le dongle l'a deja. */
 static void apply_level(void)
 {
-    unsigned char cur = 0;
-
+    /* Envoi systematique, comme QuantumENGINE : le dongle peut annoncer
+       le bon niveau alors que le casque ne l'applique pas. */
     if (!g_dongle) return;
-    if (dongle_get(g_dongle, RT_MSG_SIDETONE_GET, &cur) == 0 && cur == (unsigned char)g_level)
-        return;
     dongle_set_sidetone(g_dongle, g_level);
 }
 

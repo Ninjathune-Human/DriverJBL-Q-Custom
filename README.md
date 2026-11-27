@@ -31,7 +31,7 @@ Casque ──2,4 GHz──> dongle USB ──> pilotes Windows ──> son      
 
 1. **Attendre.** DriverJBL-Q Custom s'abonne aux arrivées et départs de périphériques HID de Windows. Il ne lit rien en boucle.
 2. **Détecter l'allumage.** Le dongle envoie une notification dès que le casque se connecte.
-3. **Renvoyer le niveau.** Après 100 ms, DriverJBL-Q Custom lit le niveau en cours et ne l'écrit que s'il diffère de celui que vous avez choisi. La même vérification a lieu au lancement, au branchement du dongle et au réveil du PC.
+3. **Renvoyer le niveau.** Après 100 ms, DriverJBL-Q Custom envoie le niveau choisi, sans se fier à la valeur qu'annonce le dongle : celui-ci peut afficher le bon niveau alors que le casque ne l'applique pas. Même envoi au lancement, au branchement du dongle et au réveil du PC.
 
 ## Installation
 
