@@ -11,6 +11,7 @@ on:
       - Retour.rc
       - app.manifest
       - build.cmd
+      - Retour.ico
       - tests/**
       - .github/workflows/release.yml
   workflow_dispatch:
@@ -20,13 +21,18 @@ permissions:
 
 jobs:
   release:
+    # Un lancement manuel depuis une autre branche ne publie rien.
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
+    concurrency:
+      group: release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
       - name: Compiler et tester
         shell: cmd
-        run: build.cmd
+        run: call build.cmd
 
       - name: Vérifier la taille de l'exécutable
         shell: bash
@@ -44,7 +50,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          gh release create "$TAG" Retour.exe \
+          # Relance du workflow : la version existe déjà, on passe directement au tag deploye.
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" Retour.exe \
             --target "$GITHUB_SHA" \
             --title "Retour $TAG" \
             --latest \

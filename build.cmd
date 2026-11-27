@@ -4,8 +4,8 @@ setlocal
 cd /d "%~dp0"
 
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+rem Sur un poste ou VS est deja initialise (CI), cl est peut-etre deja dans le PATH.
 if not exist "%VSWHERE%" (
-    rem Sur un poste ou VS est deja initialise (CI), cl est peut-etre deja dans le PATH.
     where cl >nul 2>nul && goto :compile
     echo vswhere.exe introuvable : Visual Studio n'est pas installe.
     exit /b 1
@@ -28,7 +28,7 @@ if errorlevel 1 exit /b 1
 rc /nologo /fo Retour.res Retour.rc
 if errorlevel 1 exit /b 1
 
-cl /nologo /O1 /MT /W4 /WX /I. Retour.c dongle.c Retour.res /Fe:Retour.exe /Fo:.\ /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib gdi32.lib advapi32.lib hid.lib setupapi.lib
+cl /nologo /O1 /MT /W4 /WX /I. Retour.c dongle.c Retour.res /Fe:Retour.exe /Fo:.\ /link /MANIFEST:NO /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib hid.lib setupapi.lib
 if errorlevel 1 exit /b 1
 
 for %%f in (Retour.exe) do echo Retour.exe : %%~zf octets
