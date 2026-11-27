@@ -4,7 +4,7 @@
 
 Petite application Windows qui active le **retour de la voix dans le casque** (sidetone, ou « écoute du micro ») du **JBL Quantum 600** sans fil 2,4 GHz, et le réactive chaque fois que le casque s'allume. Elle remplace JBL QuantumENGINE pour ce seul besoin.
 
-- Moins de 200 Ko, aucune installation, aucun pilote, aucun droit administrateur.
+- Moins de 200 Ko, aucune installation, aucun pilote. Retour lui-même ne demande aucun droit administrateur.
 - Démarre avec Windows, attend le dongle et le casque, puis envoie le niveau choisi : Éteint, Bas, Moyen ou Haut.
 - Au repos : aucun minuteur, aucune boucle, 0 % de processeur.
 - Le son du casque n'est ni modifié ni traité : Retour ne touche pas au flux audio.
@@ -36,7 +36,7 @@ Casque ──2,4 GHz──> dongle USB ──> pilotes Windows ──> son      
 ## Installation
 
 1. Téléchargez `Retour.exe` depuis la page [Releases](../../releases/latest).
-2. Placez-le dans un dossier définitif, par exemple `C:\Program Files\Retour\`.
+2. Placez-le dans un dossier définitif, par exemple `C:\Program Files\Retour\`. Créer un dossier dans `C:\Program Files\` demande une confirmation de Windows, une seule fois : Retour lui-même ne demande aucun droit administrateur.
 3. Lancez-le. Windows peut afficher un écran SmartScreen bleu, car l'exécutable n'est pas signé : cliquez sur **Informations complémentaires > Exécuter quand même**.
 
 Au premier lancement, le niveau est réglé sur **Moyen** et le lancement au démarrage de Windows est **activé** (décochable dans le menu). Retour s'installe dans la zone de notification, sans fenêtre : si l'icône n'est pas visible, elle se trouve sous la flèche « Afficher les icônes cachées ».
@@ -75,8 +75,8 @@ Tout se trouve dans la ruche de l'utilisateur : aucun droit administrateur n'est
 
 ## Désinstallation
 
-1. Clic sur l'icône, puis **Quitter**.
-2. Avant de supprimer le fichier, décochez **Lancer au démarrage de Windows** dans le menu.
+1. Clic sur l'icône, puis décochez **Lancer au démarrage de Windows**.
+2. Clic à nouveau sur l'icône, puis **Quitter**.
 3. Supprimez le dossier de `Retour.exe`.
 
 La clé `HKCU\Software\Retour` peut rester : elle ne contient qu'un nombre.
