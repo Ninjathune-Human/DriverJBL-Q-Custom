@@ -11,13 +11,22 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <strsafe.h>
+#include <dbt.h>
+#include <setupapi.h>
+#include <hidsdi.h>
 
 #include "proto.h"
+#include "dongle.h"
 
 /* ---- Constantes ---- */
 
 #define WM_TRAY          (WM_APP + 1)   /* message de rappel de l'icone */
+#define WM_DONGLE        (WM_APP + 2)   /* evenements du fil d'ecoute du dongle */
 #define TRAY_UID         1
+#define TIMER_APPLY      1              /* 100 ms apres la connexion du casque */
+#define TIMER_RESCAN     2              /* 500 ms : regroupe les changements */
+#define DELAY_APPLY_MS   100
+#define DELAY_RESCAN_MS  500
 #define ICON_RES_ID      1
 #define DEFAULT_LEVEL    2              /* Moyen */
 
@@ -44,7 +53,9 @@ static HINSTANCE g_inst;
 static HWND      g_hwnd;
 static UINT      g_msg_taskbar_created;
 static int       g_level = DEFAULT_LEVEL;
-static int       g_state = ST_NO_DONGLE;   /* pas de HID dans cette etape */
+static int       g_state = ST_NO_DONGLE;
+static Dongle   *g_dongle;
+static HDEVNOTIFY g_devnotify;
 
 /* ---- Reglages (registre) ---- */
 
@@ -141,9 +152,41 @@ static void settings_first_run(void)
 
 /* ---- Application du niveau ---- */
 
-/* Point d'appel : envoi du niveau au dongle (rempli avec le HID). */
+/* Envoie le niveau enregistre, sauf si le dongle l'a deja. */
 static void apply_level(void)
 {
+    unsigned char cur = 0;
+
+    if (!g_dongle) return;
+    if (dongle_get(g_dongle, RT_MSG_SIDETONE_GET, &cur) == 0 && cur == (unsigned char)g_level)
+        return;
+    dongle_set_sidetone(g_dongle, g_level);
+}
+
+static void tray_update(void);
+
+/* Ferme puis rouvre le dongle et relit l'etat du casque. */
+static void rescan(void)
+{
+    MSG m;
+    unsigned char wireless = 0;
+
+    KillTimer(g_hwnd, TIMER_APPLY);
+    dongle_close(g_dongle);
+    g_dongle = NULL;
+    /* Messages restes en file d'une session fermee : ils ne doivent pas atteindre la suivante. */
+    while (PeekMessageW(&m, g_hwnd, WM_DONGLE, WM_DONGLE, PM_REMOVE)) {}
+
+    g_dongle = dongle_open(g_hwnd, WM_DONGLE);
+    if (!g_dongle) {
+        g_state = ST_NO_DONGLE;
+    } else if (dongle_get(g_dongle, RT_MSG_WIRELESS_GET, &wireless) == 0 && wireless != 0) {
+        g_state = ST_HEADSET_ON;
+        SetTimer(g_hwnd, TIMER_APPLY, DELAY_APPLY_MS, NULL);
+    } else {
+        g_state = ST_HEADSET_OFF;
+    }
+    tray_update();
 }
 
 /* ---- Icone de notification ---- */
@@ -240,7 +283,50 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         tray_add();   /* l'explorateur a redemarre : on remet l'icone */
         return 0;
     }
+    if (msg == WM_DONGLE) {
+        if (!g_dongle) return 0;
+        if (wp == 1) {
+            g_state = ST_HEADSET_ON;
+            SetTimer(hwnd, TIMER_APPLY, DELAY_APPLY_MS, NULL);
+            tray_update();
+        } else if (wp == 0) {
+            g_state = ST_HEADSET_OFF;
+            tray_update();
+        } else if (wp == 2) {
+            SetTimer(hwnd, TIMER_RESCAN, DELAY_RESCAN_MS, NULL);
+        }
+        return 0;
+    }
+    if (msg == WM_TIMER) {
+        if (wp == TIMER_APPLY) {
+            KillTimer(hwnd, TIMER_APPLY);
+            if (g_state == ST_HEADSET_ON) apply_level();
+        } else if (wp == TIMER_RESCAN) {
+            KillTimer(hwnd, TIMER_RESCAN);
+            rescan();
+        }
+        return 0;
+    }
+    if (msg == WM_DEVICECHANGE) {
+        if (wp == DBT_DEVICEARRIVAL || wp == DBT_DEVICEREMOVECOMPLETE) {
+            const DEV_BROADCAST_DEVICEINTERFACE_W *di = (const DEV_BROADCAST_DEVICEINTERFACE_W *)lp;
+            if (di && di->dbcc_devicetype == DBT_DEVTYP_DEVICEINTERFACE
+                && rt_path_is_dongle(di->dbcc_name))
+                SetTimer(hwnd, TIMER_RESCAN, DELAY_RESCAN_MS, NULL);
+        }
+        return TRUE;
+    }
+    if (msg == WM_POWERBROADCAST) {
+        if (wp == PBT_APMRESUMEAUTOMATIC) SetTimer(hwnd, TIMER_RESCAN, DELAY_RESCAN_MS, NULL);
+        return TRUE;
+    }
     if (msg == WM_DESTROY) {
+        KillTimer(hwnd, TIMER_APPLY);
+        KillTimer(hwnd, TIMER_RESCAN);
+        if (g_devnotify) UnregisterDeviceNotification(g_devnotify);
+        g_devnotify = NULL;
+        dongle_close(g_dongle);
+        g_dongle = NULL;
         tray_remove();
         PostQuitMessage(0);
         return 0;
@@ -279,6 +365,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     if (!g_hwnd) return 1;
 
     tray_add();
+
+    {
+        DEV_BROADCAST_DEVICEINTERFACE_W filter;
+        ZeroMemory(&filter, sizeof(filter));
+        filter.dbcc_size = (DWORD)sizeof(filter);
+        filter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
+        HidD_GetHidGuid(&filter.dbcc_classguid);
+        g_devnotify = RegisterDeviceNotificationW(g_hwnd, &filter, DEVICE_NOTIFY_WINDOW_HANDLE);
+    }
+    rescan();
 
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);
