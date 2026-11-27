@@ -1,0 +1,25 @@
+/* dongle.h - acces HID au dongle JBL Quantum 600 (Win32 uniquement).
+ * Contrat de fils : dongle_get et dongle_set_sidetone s'appellent depuis le fil
+ * appelant seulement ; le fil d'ecoute interne ne touche que ses propres poignees. */
+#ifndef RETOUR_DONGLE_H
+#define RETOUR_DONGLE_H
+
+#include <windows.h>
+
+typedef struct Dongle Dongle;
+
+/* NULL si aucun dongle (ou aucune collection ne repond a GET 0x50). Sinon demarre
+ * le fil d'ecoute qui poste (target, msg, wParam, 0) avec wParam 1 = casque connecte,
+ * 0 = casque eteint, 2 = dongle perdu (le fil se termine alors). */
+Dongle *dongle_open(HWND target, UINT msg);
+
+/* Signale l'arret, attend le fil, ferme tout. Accepte NULL, sur d'un dongle perdu. */
+void dongle_close(Dongle *d);
+
+/* Lit le rapport `id` ; 0 si succes (valeur dans *value), -1 sinon. */
+int dongle_get(Dongle *d, unsigned char id, unsigned char *value);
+
+/* Envoie le niveau 0..3 ; 0 si succes, -1 si niveau invalide (rien n'est envoye) ou echec. */
+int dongle_set_sidetone(Dongle *d, int level);
+
+#endif

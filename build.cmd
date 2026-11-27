@@ -28,7 +28,7 @@ if errorlevel 1 exit /b 1
 rc /nologo /fo Retour.res Retour.rc
 if errorlevel 1 exit /b 1
 
-cl /nologo /O1 /MT /W4 /WX /I. Retour.c Retour.res /Fe:Retour.exe /Fo:Retour.obj /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib gdi32.lib advapi32.lib hid.lib setupapi.lib
+cl /nologo /O1 /MT /W4 /WX /I. Retour.c dongle.c Retour.res /Fe:Retour.exe /Fo:.\ /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib gdi32.lib advapi32.lib hid.lib setupapi.lib
 if errorlevel 1 exit /b 1
 
 for %%f in (Retour.exe) do echo Retour.exe : %%~zf octets
