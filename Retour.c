@@ -1,6 +1,5 @@
-/* Retour.c - appli residente de zone de notification : renvoie le niveau de sidetone
- * au dongle JBL Quantum 600. Cette etape : coquille sans HID (instance unique,
- * reglages, demarrage auto, icone et menu). Le HID arrive avec dongle.c. */
+/* Retour.c - appli residente de zone de notification : renvoie le niveau de sidetone au dongle
+ * JBL Quantum 600 a chaque connexion du casque. Icone, menu, reglages ; acces HID dans dongle.c. */
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -12,8 +11,6 @@
 #include <shellapi.h>
 #include <strsafe.h>
 #include <dbt.h>
-#include <setupapi.h>
-#include <hidsdi.h>
 
 #include "proto.h"
 #include "dongle.h"
@@ -27,6 +24,8 @@
 #define TIMER_RESCAN     2              /* 500 ms : regroupe les changements */
 #define DELAY_APPLY_MS   100
 #define DELAY_RESCAN_MS  500
+#define DELAY_RETRY_MS   1000           /* nouvelle tentative : dongle present mais muet */
+#define MAX_RETRIES      5              /* nouvelles recherches consecutives sans evenement */
 #define ICON_RES_ID      1
 #define DEFAULT_LEVEL    2              /* Moyen */
 
@@ -56,6 +55,7 @@ static int       g_level = DEFAULT_LEVEL;
 static int       g_state = ST_NO_DONGLE;
 static Dongle   *g_dongle;
 static HDEVNOTIFY g_devnotify;
+static int       g_retries;   /* remis a 0 : peripherique, reveil, casque annonce */
 
 /* ---- Reglages (registre) ---- */
 
@@ -170,6 +170,7 @@ static void rescan(void)
 {
     MSG m;
     unsigned char wireless = 0;
+    BOOL present = FALSE;
 
     KillTimer(g_hwnd, TIMER_APPLY);
     dongle_close(g_dongle);
@@ -177,9 +178,14 @@ static void rescan(void)
     /* Messages restes en file d'une session fermee : ils ne doivent pas atteindre la suivante. */
     while (PeekMessageW(&m, g_hwnd, WM_DONGLE, WM_DONGLE, PM_REMOVE)) {}
 
-    g_dongle = dongle_open(g_hwnd, WM_DONGLE);
+    g_dongle = dongle_open(g_hwnd, WM_DONGLE, &present);
     if (!g_dongle) {
         g_state = ST_NO_DONGLE;
+        /* Dongle present mais muet (reveil, rafale de branchement) : nouvelle tentative bornee. */
+        if (present && g_retries < MAX_RETRIES) {
+            g_retries++;
+            SetTimer(g_hwnd, TIMER_RESCAN, DELAY_RETRY_MS, NULL);
+        }
     } else if (dongle_get(g_dongle, RT_MSG_WIRELESS_GET, &wireless) == 0 && wireless != 0) {
         g_state = ST_HEADSET_ON;
         SetTimer(g_hwnd, TIMER_APPLY, DELAY_APPLY_MS, NULL);
@@ -286,6 +292,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == WM_DONGLE) {
         if (!g_dongle) return 0;
         if (wp == 1) {
+            g_retries = 0;   /* casque annonce : l'ecoute fonctionne */
             g_state = ST_HEADSET_ON;
             SetTimer(hwnd, TIMER_APPLY, DELAY_APPLY_MS, NULL);
             tray_update();
@@ -293,7 +300,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             g_state = ST_HEADSET_OFF;
             tray_update();
         } else if (wp == 2) {
-            SetTimer(hwnd, TIMER_RESCAN, DELAY_RESCAN_MS, NULL);
+            /* Plus aucune collection n'ecoute : nouvelle recherche, bornee par le meme compteur. */
+            if (g_retries < MAX_RETRIES) {
+                g_retries++;
+                SetTimer(hwnd, TIMER_RESCAN, DELAY_RESCAN_MS, NULL);
+            }
         }
         return 0;
     }
@@ -311,13 +322,18 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == DBT_DEVICEARRIVAL || wp == DBT_DEVICEREMOVECOMPLETE) {
             const DEV_BROADCAST_DEVICEINTERFACE_W *di = (const DEV_BROADCAST_DEVICEINTERFACE_W *)lp;
             if (di && di->dbcc_devicetype == DBT_DEVTYP_DEVICEINTERFACE
-                && rt_path_is_dongle(di->dbcc_name))
+                && rt_path_is_dongle(di->dbcc_name)) {
+                g_retries = 0;
                 SetTimer(hwnd, TIMER_RESCAN, DELAY_RESCAN_MS, NULL);
+            }
         }
         return TRUE;
     }
     if (msg == WM_POWERBROADCAST) {
-        if (wp == PBT_APMRESUMEAUTOMATIC) SetTimer(hwnd, TIMER_RESCAN, DELAY_RESCAN_MS, NULL);
+        if (wp == PBT_APMRESUMEAUTOMATIC) {
+            g_retries = 0;
+            SetTimer(hwnd, TIMER_RESCAN, DELAY_RESCAN_MS, NULL);
+        }
         return TRUE;
     }
     if (msg == WM_DESTROY) {
@@ -371,7 +387,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
         ZeroMemory(&filter, sizeof(filter));
         filter.dbcc_size = (DWORD)sizeof(filter);
         filter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
-        HidD_GetHidGuid(&filter.dbcc_classguid);
+        dongle_hid_guid(&filter.dbcc_classguid);
         g_devnotify = RegisterDeviceNotificationW(g_hwnd, &filter, DEVICE_NOTIFY_WINDOW_HANDLE);
     }
     rescan();

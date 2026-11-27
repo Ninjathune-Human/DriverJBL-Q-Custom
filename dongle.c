@@ -8,9 +8,17 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+/* hidpi.h declenche C4201/C4214 (union anonyme, champs de bits non int) sous MSVC /W4. */
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4201 4214)
+#endif
 #include <setupapi.h>
 #include <hidsdi.h>
 #include <hidpi.h>
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 #include "proto.h"
 #include "dongle.h"
@@ -33,7 +41,7 @@ struct Dongle {
     OVERLAPPED     ov[MAX_LISTEN];
     DWORD          in_len[MAX_LISTEN];
     unsigned char *in_buf[MAX_LISTEN];
-    BOOL           pending[MAX_LISTEN];
+    BOOL           pending[MAX_LISTEN];   /* lecture en cours : la collection ecoute */
 
     HANDLE         stop;
     HANDLE         thread;
@@ -64,8 +72,12 @@ static HANDLE open_path(const wchar_t *path, DWORD access, DWORD flags)
 
 /* ---- Fil d'ecoute ---- */
 
-/* Lance (ou relance) la lecture i. FALSE = echec definitif. */
-static BOOL start_read(Dongle *d, int i)
+/* Une collection ecoute tant qu'une lecture y est en cours (pending). Une collection
+ * retiree n'est plus jamais lue ni attendue ; sa poignee et son tampon restent a Dongle
+ * et sont liberes par dongle_close. */
+
+/* Lance la lecture i. En echec, pending[i] reste FALSE : la collection est retiree. */
+static void start_read(Dongle *d, int i)
 {
     DWORD got = 0;
 
@@ -75,65 +87,81 @@ static BOOL start_read(Dongle *d, int i)
         d->pending[i] = TRUE;   /* fini en synchrone : l'evenement est signale */
     else if (GetLastError() == ERROR_IO_PENDING)
         d->pending[i] = TRUE;
-    return d->pending[i];
 }
 
-/* Annule les lectures en attente et attend leur fin (les tampons restent valides). */
+/* Retire la collection i : annule sa lecture si elle est en cours et attend sa fin
+ * (le tampon reste valide jusque-la). */
+static void retire(Dongle *d, int i)
+{
+    DWORD got;
+
+    if (!d->pending[i])
+        return;
+    CancelIoEx(d->h[i], &d->ov[i]);
+    GetOverlappedResult(d->h[i], &d->ov[i], &got, TRUE);
+    d->pending[i] = FALSE;
+}
+
+/* Retire toutes les collections (arret ou erreur d'attente). */
 static void cancel_reads(Dongle *d)
 {
     int i;
-    DWORD got;
 
-    for (i = 0; i < d->n; i++) {
-        if (!d->pending[i])
-            continue;
-        CancelIoEx(d->h[i], &d->ov[i]);
-        GetOverlappedResult(d->h[i], &d->ov[i], &got, TRUE);
-        d->pending[i] = FALSE;
-    }
+    for (i = 0; i < d->n; i++)
+        retire(d, i);
 }
 
 static DWORD WINAPI listen_thread(LPVOID param)
 {
     Dongle *d = (Dongle *)param;
-    HANDLE wait_set[MAX_LISTEN + 1];
     int i;
 
     for (i = 0; i < d->n; i++)
-        wait_set[i] = d->ev[i];
-    wait_set[d->n] = d->stop;
-
-    for (i = 0; i < d->n; i++) {
-        if (!start_read(d, i))
-            goto lost;
-    }
+        start_read(d, i);
 
     for (;;) {
-        DWORD w = WaitForMultipleObjects((DWORD)d->n + 1, wait_set, FALSE, INFINITE);
-        DWORD got = 0;
-        int ev;
+        HANDLE wait_set[MAX_LISTEN + 1];
+        int    which[MAX_LISTEN + 1];
+        DWORD  count = 1;
+        DWORD  w;
+        DWORD  got = 0;
+        int    ev;
 
-        if (w >= WAIT_OBJECT_0 + (DWORD)d->n) {
-            if (w == WAIT_OBJECT_0 + (DWORD)d->n) {   /* arret demande */
-                cancel_reads(d);
-                return 0;
+        /* Evenement d'arret a l'index 0 : prioritaire sur les lectures pretes. */
+        wait_set[0] = d->stop;
+        which[0] = -1;
+        for (i = 0; i < d->n; i++) {
+            if (d->pending[i]) {
+                wait_set[count] = d->ev[i];
+                which[count] = i;
+                count++;
             }
-            goto lost;                                /* erreur d'attente */
         }
-        i = (int)(w - WAIT_OBJECT_0);
+        if (count == 1)
+            break;                                  /* plus aucune collection n'ecoute */
+
+        w = WaitForMultipleObjects(count, wait_set, FALSE, INFINITE);
+        if (w == WAIT_OBJECT_0) {                   /* arret demande */
+            cancel_reads(d);
+            return 0;
+        }
+        if (w >= WAIT_OBJECT_0 + count) {           /* erreur d'attente : tout retirer */
+            cancel_reads(d);
+            break;
+        }
+        i = which[w - WAIT_OBJECT_0];
+        if (!GetOverlappedResult(d->h[i], &d->ov[i], &got, FALSE)) {
+            retire(d, i);                           /* cette collection seulement */
+            continue;
+        }
         d->pending[i] = FALSE;
-        if (!GetOverlappedResult(d->h[i], &d->ov[i], &got, FALSE))
-            goto lost;
         ev = rt_connected_event(d->in_buf[i], got);
         if (ev == 0 || ev == 1)
             PostMessageW(d->target, d->msg, (WPARAM)ev, 0);
-        if (!start_read(d, i))
-            goto lost;
+        start_read(d, i);                           /* en echec : collection retiree */
     }
 
-lost:
-    cancel_reads(d);
-    /* Arret demande par dongle_close : l'annulation des lectures n'est pas une perte. */
+    /* Plus aucune lecture en cours. Arret demande par dongle_close : rien a signaler. */
     if (WaitForSingleObject(d->stop, 0) == WAIT_OBJECT_0)
         return 0;
     /* Apres ce message, le fil ne touche plus a rien. */
@@ -248,17 +276,19 @@ static void probe_interface(Dongle *d, const wchar_t *path)
         add_listener(d, path, caps.InputReportByteLength);
 }
 
-static void enumerate(Dongle *d)
+/* Enumere les interfaces HID du dongle ; TRUE si au moins une a ete vue. */
+static BOOL enumerate(Dongle *d)
 {
     GUID guid;
     HDEVINFO set;
     DWORD index;
     SP_DEVICE_INTERFACE_DATA ifd;
+    BOOL seen = FALSE;
 
     HidD_GetHidGuid(&guid);
     set = SetupDiGetClassDevsW(&guid, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
     if (set == INVALID_HANDLE_VALUE)
-        return;
+        return FALSE;
 
     ZeroMemory(&ifd, sizeof(ifd));
     ifd.cbSize = (DWORD)sizeof(ifd);
@@ -274,22 +304,30 @@ static void enumerate(Dongle *d)
             continue;
         detail->cbSize = (DWORD)sizeof(*detail);
         if (SetupDiGetDeviceInterfaceDetailW(set, &ifd, detail, need, NULL, NULL)
-            && rt_path_is_dongle(detail->DevicePath))
+            && rt_path_is_dongle(detail->DevicePath)) {
+            seen = TRUE;
             probe_interface(d, detail->DevicePath);
+        }
         heap_free(detail);
     }
     SetupDiDestroyDeviceInfoList(set);
+    return seen;
 }
 
-Dongle *dongle_open(HWND target, UINT msg)
+Dongle *dongle_open(HWND target, UINT msg, BOOL *present)
 {
     Dongle *d = (Dongle *)heap_zalloc(sizeof(*d));
+    BOOL seen;
 
+    if (present != NULL)
+        *present = FALSE;
     if (d == NULL)
         return NULL;
     d->target = target;
     d->msg = msg;
-    enumerate(d);
+    seen = enumerate(d);
+    if (present != NULL)
+        *present = seen;
     if (d->cmd == NULL)
         goto fail;
 
@@ -328,4 +366,9 @@ int dongle_set_sidetone(Dongle *d, int level)
     if (rt_build_sidetone_set(d->cmd_buf, d->cmd_len, level) != 0)
         return -1;
     return HidD_SetFeature(d->cmd, d->cmd_buf, d->cmd_len) ? 0 : -1;
+}
+
+void dongle_hid_guid(GUID *guid)
+{
+    HidD_GetHidGuid(guid);
 }

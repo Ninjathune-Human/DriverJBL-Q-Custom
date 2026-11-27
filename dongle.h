@@ -10,8 +10,10 @@ typedef struct Dongle Dongle;
 
 /* NULL si aucun dongle (ou aucune collection ne repond a GET 0x50). Sinon demarre
  * le fil d'ecoute qui poste (target, msg, wParam, 0) avec wParam 1 = casque connecte,
- * 0 = casque eteint, 2 = dongle perdu (le fil se termine alors). */
-Dongle *dongle_open(HWND target, UINT msg);
+ * 0 = casque eteint, 2 = plus aucune collection n'ecoute (le fil se termine alors).
+ * *present (si non NULL) = TRUE si au moins une interface du dongle a ete enumeree,
+ * meme si aucune collection n'a repondu a GET 0x50 (echec transitoire possible). */
+Dongle *dongle_open(HWND target, UINT msg, BOOL *present);
 
 /* Signale l'arret, attend le fil, ferme tout. Accepte NULL, sur d'un dongle perdu. */
 void dongle_close(Dongle *d);
@@ -21,5 +23,8 @@ int dongle_get(Dongle *d, unsigned char id, unsigned char *value);
 
 /* Envoie le niveau 0..3 ; 0 si succes, -1 si niveau invalide (rien n'est envoye) ou echec. */
 int dongle_set_sidetone(Dongle *d, int level);
+
+/* GUID de la classe d'interfaces HID (abonnement aux arrivees et departs). */
+void dongle_hid_guid(GUID *guid);
 
 #endif
