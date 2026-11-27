@@ -1,0 +1,5 @@
+/* DriverJBL-Q-Custom.rc - ressources : icone (id 1) et manifeste. */
+#include <windows.h>
+
+1 ICON "DriverJBL-Q-Custom.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"

@@ -1,4 +1,4 @@
-/* Retour.c - appli residente de zone de notification : renvoie le niveau de sidetone au dongle
+/* DriverJBL-Q-Custom.c - appli residente de zone de notification : renvoie le niveau de sidetone au dongle
  * JBL Quantum 600 a chaque connexion du casque. Icone, menu, reglages ; acces HID dans dongle.c. */
 #ifndef UNICODE
 #define UNICODE
@@ -33,10 +33,10 @@ enum { IDM_LEVEL0 = 100, IDM_LEVEL1, IDM_LEVEL2, IDM_LEVEL3, IDM_AUTOSTART, IDM_
 
 enum { ST_NO_DONGLE, ST_HEADSET_OFF, ST_HEADSET_ON };
 
-#define KEY_SETTINGS     L"Software\\Retour"
+#define KEY_SETTINGS     L"Software\\DriverJBL-Q Custom"
 #define KEY_RUN          L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 #define VALUE_LEVEL      L"Level"
-#define VALUE_RUN        L"Retour"
+#define VALUE_RUN        L"DriverJBL-Q Custom"
 
 /* Libelles (ASCII uniquement dans le source : caracteres accentues en \u). */
 static const wchar_t *const LEVEL_NAMES[RT_LEVEL_MAX + 1] = {
@@ -208,7 +208,7 @@ static void tray_fill(NOTIFYICONDATAW *nid)
     nid->hIcon = (HICON)LoadImageW(g_inst, MAKEINTRESOURCEW(ICON_RES_ID), IMAGE_ICON,
                                    GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
-    StringCchPrintfW(nid->szTip, ARRAYSIZE(nid->szTip), L"Retour \u00b7 %ls \u00b7 %ls",
+    StringCchPrintfW(nid->szTip, ARRAYSIZE(nid->szTip), L"DriverJBL-Q Custom \u00b7 %ls \u00b7 %ls",
                      LEVEL_NAMES[g_level], STATE_NAMES[g_state]);
 }
 
@@ -220,7 +220,7 @@ static void tray_add(void)
     if (nid.hIcon) DestroyIcon(nid.hIcon);
 }
 
-/* Met a jour l'infobulle : "Retour . <Niveau> . <etat>". */
+/* Met a jour l'infobulle : "DriverJBL-Q Custom . <Niveau> . <etat>". */
 static void tray_update(void)
 {
     NOTIFYICONDATAW nid;
@@ -358,7 +358,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 
     (void)prev; (void)cmdline; (void)show;
 
-    mutex = CreateMutexW(NULL, FALSE, L"Retour.Instance");
+    mutex = CreateMutexW(NULL, FALSE, L"DriverJBL-Q-Custom.Instance");
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) return 0;
 
     g_inst = inst;
@@ -372,11 +372,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     wc.cbSize = (UINT)sizeof(wc);
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"RetourWnd";
+    wc.lpszClassName = L"DriverJBLQCustomWnd";
     if (!RegisterClassExW(&wc)) return 1;
 
     /* Fenetre ordinaire, jamais affichee (HWND_MESSAGE ne recoit pas TaskbarCreated). */
-    g_hwnd = CreateWindowExW(0, wc.lpszClassName, L"Retour", WS_OVERLAPPED,
+    g_hwnd = CreateWindowExW(0, wc.lpszClassName, L"DriverJBL-Q Custom", WS_OVERLAPPED,
                              0, 0, 0, 0, NULL, NULL, inst, NULL);
     if (!g_hwnd) return 1;
 

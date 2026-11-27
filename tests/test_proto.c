@@ -88,9 +88,9 @@ static void test_path_is_dongle(void)
 static void test_run_command(void)
 {
     wchar_t out[128];
-    const wchar_t *exe = L"C:\\Program Files\\Retour\\Retour.exe";
+    const wchar_t *exe = L"C:\\Program Files\\DriverJBL-Q Custom\\DriverJBL-Q-Custom.exe";
     CHECK(rt_run_command(out, 128, exe) == 0);
-    CHECK(wcscmp(out, L"\"C:\\Program Files\\Retour\\Retour.exe\"") == 0);
+    CHECK(wcscmp(out, L"\"C:\\Program Files\\DriverJBL-Q Custom\\DriverJBL-Q-Custom.exe\"") == 0);
     CHECK(rt_run_command(out, 5, exe) == -1);
 }
 

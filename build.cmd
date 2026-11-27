@@ -1,5 +1,5 @@
 @echo off
-rem build.cmd - compile les tests puis Retour.exe (MSVC). Code retour non nul a la premiere erreur.
+rem build.cmd - compile les tests puis DriverJBL-Q-Custom.exe (MSVC). Code retour non nul a la premiere erreur.
 setlocal
 cd /d "%~dp0"
 
@@ -25,13 +25,13 @@ if errorlevel 1 exit /b 1
 tests\test_proto.exe
 if errorlevel 1 exit /b 1
 
-rc /nologo /fo Retour.res Retour.rc
+rc /nologo /fo DriverJBL-Q-Custom.res DriverJBL-Q-Custom.rc
 if errorlevel 1 exit /b 1
 
-cl /nologo /O1 /MT /W4 /WX /I. Retour.c dongle.c Retour.res /Fe:Retour.exe /Fo:.\ /link /MANIFEST:NO /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib hid.lib setupapi.lib
+cl /nologo /O1 /MT /W4 /WX /I. DriverJBL-Q-Custom.c dongle.c DriverJBL-Q-Custom.res /Fe:DriverJBL-Q-Custom.exe /Fo:.\ /link /MANIFEST:NO /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib hid.lib setupapi.lib
 if errorlevel 1 exit /b 1
 
-for %%f in (Retour.exe) do echo Retour.exe : %%~zf octets
+for %%f in (DriverJBL-Q-Custom.exe) do echo DriverJBL-Q-Custom.exe : %%~zf octets
 
 if not defined CI pause
 exit /b 0

@@ -1,4 +1,4 @@
-# Compile Retour.exe sur un runner Windows, lance les tests et le publie comme version GitHub (Releases).
+# Compile DriverJBL-Q-Custom.exe sur un runner Windows, lance les tests et le publie comme version GitHub (Releases).
 # Se déclenche à chaque modification du code poussée sur main, ou à la main depuis l'onglet Actions.
 name: Release
 
@@ -8,10 +8,10 @@ on:
     paths:
       - '**/*.c'
       - '**/*.h'
-      - Retour.rc
+      - DriverJBL-Q-Custom.rc
       - app.manifest
       - build.cmd
-      - Retour.ico
+      - DriverJBL-Q-Custom.ico
       - tests/**
       - .github/workflows/release.yml
   workflow_dispatch:
@@ -37,10 +37,10 @@ jobs:
       - name: Vérifier la taille de l'exécutable
         shell: bash
         run: |
-          SIZE=$(stat -c %s Retour.exe)
-          echo "Retour.exe : $SIZE octets"
+          SIZE=$(stat -c %s DriverJBL-Q-Custom.exe)
+          echo "DriverJBL-Q-Custom.exe : $SIZE octets"
           if [ "$SIZE" -ge 204800 ]; then
-            echo "Retour.exe dépasse 200 Ko" >&2
+            echo "DriverJBL-Q-Custom.exe dépasse 200 Ko" >&2
             exit 1
           fi
 
@@ -51,9 +51,9 @@ jobs:
         run: |
           TAG="v1.0.${{ github.run_number }}"
           # Relance du workflow : la version existe déjà, on passe directement au tag deploye.
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" Retour.exe \
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" DriverJBL-Q-Custom.exe \
             --target "$GITHUB_SHA" \
-            --title "Retour $TAG" \
+            --title "DriverJBL-Q Custom $TAG" \
             --latest \
             --notes "Exécutable autonome pour Windows 10 et 11 (64 bits), moins de 200 Ko, sans pilote ni installation.
 

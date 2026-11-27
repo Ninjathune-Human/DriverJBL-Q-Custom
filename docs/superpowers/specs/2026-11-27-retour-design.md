@@ -2,6 +2,8 @@
 
 Date : 27/11/2026. Statut : validée par l'utilisateur.
 
+Renommée « DriverJBL-Q Custom » le 27/11/2026 à la demande de l'utilisateur (dépôt `ninjathune-human/DriverJBL-Q-Custom`, exe `DriverJBL-Q-Custom.exe`, registre `HKCU\Software\DriverJBL-Q Custom`). Le texte ci-dessous garde l'ancien nom de travail, Retour.
+
 ## Intention
 
 Le casque JBL Quantum 600 (sans fil 2,4 GHz) fonctionne avec les pilotes intégrés de Windows, mais le retour de la voix dans le casque (sidetone) est éteint par défaut et seul JBL QuantumENGINE sait l'allumer. QuantumENGINE est jugé trop lourd : 612 Mo une fois décompressé, un pilote noyau (`HarmanFilter.sys`) greffé au-dessus du pilote audio USB, une chaîne de traitements injectés dans le moteur audio de Windows, un service .NET 8 avec serveur web local, une interface WinUI et WebView2, Firebase, une mise à jour automatique et un collecteur de plantages.
