@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Retour : le retour de la voix du JBL Quantum 600, sans QuantumENGINE</title>
+<meta name="description" content="Petite application Windows qui active le retour de la voix dans le casque JBL Quantum 600 sans fil et le réactive à chaque allumage. Moins de 200 Ko, sans pilote.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%231D2733'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23EBEEF1'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #EBEEF1; --panel: #F6F7F9; --ink: #1D2733; --muted: #4A5563; --line: #A7B0BA; --accent: #2F4FE0;
+  --font: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #171C22; --panel: #1F252D; --ink: #E6EAEE; --muted: #A9B2BC; --line: #4D5763; --accent: #7B90FF; }
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font);
+  font-size: 1.0625rem; line-height: 1.55;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+
+header { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; }
+.mark { font-weight: 600; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+header nav a { color: var(--muted); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; padding: 0 4px; }
+header nav a:hover { color: var(--ink); }
+
+.hero { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 48px; align-items: center; padding: 56px 0 72px; }
+h1 { font-size: clamp(3.5rem, 9vw, 7rem); font-weight: 600; letter-spacing: -0.04em; line-height: 1; margin: 0; }
+.lead { font-size: 1.3rem; line-height: 1.4; color: var(--muted); margin: 24px 0 32px; max-width: 32ch; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+.btn { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 999px; background: var(--ink); color: var(--paper); font-weight: 500; text-decoration: none; }
+.btn:hover { opacity: .88; }
+.actions a:not(.btn) { min-height: 44px; display: inline-flex; align-items: center; }
+.fine { margin: 16px 0 0; font-size: .9rem; color: var(--muted); }
+.drawing-wrap { max-width: 420px; justify-self: end; width: 100%; }
+
+.drawing { width: 100%; height: auto; display: block; }
+.drawing .panel { fill: var(--panel); stroke: var(--ink); stroke-width: 1.4; }
+.drawing .sep { stroke: var(--line); stroke-width: 1; }
+.drawing .state { font: 400 19px var(--font); fill: var(--muted); }
+.drawing .item { font: 400 20px var(--font); fill: var(--ink); }
+.drawing .chosen { font-weight: 600; }
+.drawing .sel { fill: var(--accent); }
+.drawing .check { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawing .sel, .drawing .chosen { animation: appear .6s ease-out .3s both; }
+  @keyframes appear { from { opacity: .15; } to { opacity: 1; } }
+}
+
+section { padding: 64px 0; border-top: 1px solid var(--line); }
+h2 { font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 12px; }
+.intro { color: var(--muted); max-width: 62ch; margin: 0 0 40px; }
+
+.points { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 40px; }
+.points li { padding: 20px 0 0; border-top: 2px solid var(--ink); }
+.points h3 { font-size: 1.125rem; font-weight: 600; margin: 0 0 8px; }
+.points p { margin: 0; color: var(--muted); }
+
+.steps { counter-reset: step; list-style: none; margin: 0; padding: 0; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 56px minmax(0, 1fr); padding: 24px 0; border-bottom: 1px solid var(--line); }
+.steps li::before { content: counter(step); font-size: 1.75rem; font-weight: 500; line-height: 1.1; color: var(--accent); }
+.steps li:last-child { border-bottom: 0; }
+.steps h3 { font-size: 1.125rem; font-weight: 600; margin: 0 0 6px; }
+.steps p { margin: 0; color: var(--muted); max-width: 66ch; }
+code { font: 500 .92em ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink); }
+.note { color: var(--muted); max-width: 66ch; margin: 24px 0 0; }
+
+footer { padding: 32px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+footer p { margin: 0 0 8px; max-width: 70ch; }
+
+@media (max-width: 860px) {
+  .hero { grid-template-columns: 1fr; gap: 40px; padding: 32px 0 48px; }
+  .drawing-wrap { justify-self: start; max-width: 360px; }
+  .points { grid-template-columns: 1fr; gap: 28px; }
+  section { padding: 48px 0; }
+  .steps li { grid-template-columns: 40px minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="mark" href="#">Retour</a>
+    <nav><a href="https://github.com/ninjathune-human/Retour">Code source sur GitHub</a></nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <h1>Retour</h1>
+        <p class="lead">Le retour de la voix de votre JBL Quantum 600, rallumé à chaque fois que le casque s'allume.</p>
+        <div class="actions">
+          <a class="btn" href="https://github.com/ninjathune-human/Retour/releases/latest/download/Retour.exe">Télécharger pour Windows</a>
+          <a href="#installation">Voir l'installation</a>
+        </div>
+        <p class="fine">Retour.exe, moins de 200 Ko. Windows 10 et 11, 64 bits.</p>
+      </div>
+      <div class="drawing-wrap">
+<svg class="drawing" viewBox="0 0 480 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Menu de l'icône Retour : état du casque, quatre niveaux de retour de la voix dont Moyen est choisi, lancement au démarrage et Quitter">
+<rect class="panel" x="40" y="20" width="400" height="360" rx="14"/>
+<text class="state" x="72" y="68">Casque connecté</text>
+<line class="sep" x1="56" y1="92" x2="424" y2="92"/>
+<text class="item" x="96" y="130">Éteint</text>
+<text class="item" x="96" y="170">Bas</text>
+<circle class="sel" cx="76" cy="204" r="4.5"/>
+<text class="item chosen" x="96" y="210">Moyen</text>
+<text class="item" x="96" y="250">Haut</text>
+<line class="sep" x1="56" y1="274" x2="424" y2="274"/>
+<path class="check" d="M68,308 l5,5 l10,-12"/>
+<text class="item" x="96" y="313">Lancer au démarrage de Windows</text>
+<text class="item" x="96" y="353">Quitter</text>
+</svg>
+      </div>
+    </div>
+
+    <section id="principes">
+      <h2>À la place de QuantumENGINE</h2>
+      <p class="intro">Le casque fonctionne avec les pilotes de Windows, mais il ne garde pas le retour de la voix d'un allumage à l'autre. Retour s'en charge, et rien d'autre.</p>
+      <ul class="points">
+        <li><h3>Léger</h3><p>Moins de 200 Ko, contre 612 Mo pour QuantumENGINE. Aucun minuteur : au repos, il n'utilise pas le processeur.</p></li>
+        <li><h3>Automatique</h3><p>Il démarre avec Windows, attend le casque, puis renvoie le niveau choisi : Éteint, Bas, Moyen ou Haut. Aussi après un branchement du dongle ou une mise en veille.</p></li>
+        <li><h3>Sans pilote</h3><p>Aucun pilote, aucun service, aucun traitement du son, aucun droit administrateur. Le flux audio reste celui de Windows.</p></li>
+      </ul>
+    </section>
+
+    <section id="installation">
+      <h2>Installation</h2>
+      <p class="intro">Windows 10 ou 11, casque Quantum 600 avec son dongle 2,4 GHz branché.</p>
+      <ol class="steps">
+        <li><div><h3>Télécharger Retour</h3><p>Récupérez <a href="https://github.com/ninjathune-human/Retour/releases/latest/download/Retour.exe">Retour.exe</a>, ou ouvrez la <a href="https://github.com/ninjathune-human/Retour/releases/latest">page des versions</a>.</p></div></li>
+        <li><div><h3>Le ranger</h3><p>Placez-le dans un dossier définitif, par exemple <code>C:\Program Files\Retour</code>.</p></div></li>
+        <li><div><h3>Le lancer</h3><p>Si un écran bleu SmartScreen apparaît, l'exécutable n'étant pas signé : Informations complémentaires, puis Exécuter quand même. L'icône se place dans la zone de notification, éventuellement sous la flèche des icônes cachées.</p></div></li>
+        <li><div><h3>Choisir le niveau</h3><p>Un clic sur l'icône ouvre le menu. Au premier lancement, le niveau est Moyen et le lancement au démarrage de Windows est activé : vous pouvez changer l'un et l'autre.</p></div></li>
+      </ol>
+      <p class="note">Quand le dongle est branché, Windows peut afficher une petite fenêtre JBL qui propose QuantumENGINE. Avec Retour, elle est inutile : vous pouvez la fermer. Pour désinstaller, décochez le lancement au démarrage, choisissez Quitter, puis supprimez le dossier.</p>
+      <p class="note">État : le protocole est celui de QuantumENGINE, mais Retour n'a pas encore été vérifié sur un casque Quantum 600 réel.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Protocole établi en analysant JBL QuantumENGINE pour l'interopérabilité, sans reprendre son code, et vérifié sur matériel par le projet <a href="https://github.com/umarabdullah23/jbl-quantum-engine-linux">jbl-quantum-engine-linux</a>. Licence MIT.</p>
+    <p>JBL et Quantum sont des marques de HARMAN. Retour est un projet indépendant, non affilié à HARMAN.</p>
+  </footer>
+</div>
+</body>
+</html>

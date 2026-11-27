@@ -1,0 +1,59 @@
+# Compile Retour.exe sur un runner Windows, lance les tests et le publie comme version GitHub (Releases).
+# Se déclenche à chaque modification du code poussée sur main, ou à la main depuis l'onglet Actions.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.c'
+      - '**/*.h'
+      - Retour.rc
+      - app.manifest
+      - build.cmd
+      - tests/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compiler et tester
+        shell: cmd
+        run: build.cmd
+
+      - name: Vérifier la taille de l'exécutable
+        shell: bash
+        run: |
+          SIZE=$(stat -c %s Retour.exe)
+          echo "Retour.exe : $SIZE octets"
+          if [ "$SIZE" -ge 204800 ]; then
+            echo "Retour.exe dépasse 200 Ko" >&2
+            exit 1
+          fi
+
+      - name: Publier la version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          gh release create "$TAG" Retour.exe \
+            --target "$GITHUB_SHA" \
+            --title "Retour $TAG" \
+            --latest \
+            --notes "Exécutable autonome pour Windows 10 et 11 (64 bits), moins de 200 Ko, sans pilote ni installation.
+
+          Prérequis : casque JBL Quantum 600 avec son dongle 2,4 GHz. Voir l'installation dans le README."
+
+      - name: Déplacer le tag deploye sur le commit publié
+        shell: bash
+        run: |
+          git tag -f deploye "$GITHUB_SHA"
+          git push -f origin refs/tags/deploye
