@@ -133,6 +133,9 @@ static DWORD WINAPI listen_thread(LPVOID param)
 
 lost:
     cancel_reads(d);
+    /* Arret demande par dongle_close : l'annulation des lectures n'est pas une perte. */
+    if (WaitForSingleObject(d->stop, 0) == WAIT_OBJECT_0)
+        return 0;
     /* Apres ce message, le fil ne touche plus a rien. */
     PostMessageW(d->target, d->msg, 2, 0);
     return 0;
