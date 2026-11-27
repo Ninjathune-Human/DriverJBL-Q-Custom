@@ -1,0 +1,5 @@
+# Sorties de compilation
+*.exe
+*.obj
+*.res
+*.pdb
