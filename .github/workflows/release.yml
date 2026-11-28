@@ -12,6 +12,8 @@ on:
       - app.manifest
       - build.cmd
       - DriverJBL-Q-Custom.ico
+      - tray-dark.ico
+      - tray-light.ico
       - tests/**
       - .github/workflows/release.yml
   workflow_dispatch:

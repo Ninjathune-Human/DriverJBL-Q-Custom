@@ -1,5 +1,8 @@
-/* DriverJBL-Q-Custom.rc - ressources : icone (id 1) et manifeste. */
+/* DriverJBL-Q-Custom.rc - ressources : icone de l'exe (id 1), icones de notification
+   pour barre sombre (id 2) et claire (id 3), manifeste. */
 #include <windows.h>
 
 1 ICON "DriverJBL-Q-Custom.ico"
+2 ICON "tray-dark.ico"
+3 ICON "tray-light.ico"
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"

@@ -26,7 +26,8 @@
 #define DELAY_RESCAN_MS  500
 #define DELAY_RETRY_MS   1000           /* nouvelle tentative : dongle present mais muet */
 #define MAX_RETRIES      5              /* nouvelles recherches consecutives sans evenement */
-#define ICON_RES_ID      1
+#define ICON_TRAY_DARK   2              /* casque blanc : barre des taches sombre */
+#define ICON_TRAY_LIGHT  3              /* casque fonce : barre des taches claire */
 #define DEFAULT_LEVEL    2              /* Moyen */
 
 enum { IDM_LEVEL0 = 100, IDM_LEVEL1, IDM_LEVEL2, IDM_LEVEL3, IDM_AUTOSTART, IDM_QUIT };
@@ -195,6 +196,17 @@ static void rescan(void)
 
 /* ---- Icone de notification ---- */
 
+/* Icone adaptee au theme de la barre des taches (sombre par defaut). */
+static int tray_icon_id(void)
+{
+    DWORD light = 0, size = (DWORD)sizeof(light);
+    if (RegGetValueW(HKEY_CURRENT_USER,
+                     L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"SystemUsesLightTheme", RRF_RT_REG_DWORD, NULL, &light, &size) != ERROR_SUCCESS)
+        light = 0;
+    return light ? ICON_TRAY_LIGHT : ICON_TRAY_DARK;
+}
+
 static void tray_fill(NOTIFYICONDATAW *nid)
 {
     ZeroMemory(nid, sizeof(*nid));
@@ -203,7 +215,7 @@ static void tray_fill(NOTIFYICONDATAW *nid)
     nid->uID = TRAY_UID;
     nid->uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid->uCallbackMessage = WM_TRAY;
-    nid->hIcon = (HICON)LoadImageW(g_inst, MAKEINTRESOURCEW(ICON_RES_ID), IMAGE_ICON,
+    nid->hIcon = (HICON)LoadImageW(g_inst, MAKEINTRESOURCEW(tray_icon_id()), IMAGE_ICON,
                                    GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     StringCchPrintfW(nid->szTip, ARRAYSIZE(nid->szTip), L"DriverJBL-Q Custom \u00b7 %ls \u00b7 %ls",
@@ -285,6 +297,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == g_msg_taskbar_created && g_msg_taskbar_created != 0) {
         tray_add();   /* l'explorateur a redemarre : on remet l'icone */
+        return 0;
+    }
+    if (msg == WM_SETTINGCHANGE && lp && lstrcmpW((LPCWSTR)lp, L"ImmersiveColorSet") == 0) {
+        tray_update();   /* theme clair/sombre change : on change d'icone */
         return 0;
     }
     if (msg == WM_DONGLE) {
