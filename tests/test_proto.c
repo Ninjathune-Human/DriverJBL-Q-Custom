@@ -94,6 +94,122 @@ static void test_run_command(void)
     CHECK(rt_run_command(out, 5, exe) == -1);
 }
 
+static void test_battery_event(void)
+{
+    const unsigned char notif[2] = { 0x08, 0x50 };
+    const unsigned char court[1] = { 0x08 };
+    const unsigned char autre[2] = { 0x09, 1 };
+    CHECK(rt_battery_event(notif, 2) == 1);
+    CHECK(rt_battery_event(court, 1) == 1);
+    CHECK(rt_battery_event(autre, 2) == 0);
+    CHECK(rt_battery_event(notif, 0) == 0);
+}
+
+static void test_battery_valid(void)
+{
+    CHECK(rt_battery_valid(0) == 1);
+    CHECK(rt_battery_valid(50) == 1);
+    CHECK(rt_battery_valid(100) == 1);
+    CHECK(rt_battery_valid(-1) == 0);
+    CHECK(rt_battery_valid(101) == 0);
+    CHECK(rt_battery_valid(255) == 0);
+}
+
+static void test_battery_alert(void)
+{
+    int armed = 1;
+    CHECK(rt_battery_alert(30, &armed) == 0);
+    CHECK(rt_battery_alert(15, &armed) == 1);
+    CHECK(armed == 0);
+    CHECK(rt_battery_alert(14, &armed) == 0);
+    CHECK(rt_battery_alert(18, &armed) == 0);
+    CHECK(rt_battery_alert(21, &armed) == 0);
+    CHECK(armed == 1);
+    CHECK(rt_battery_alert(10, &armed) == 1);
+}
+
+static void test_battery_alert_bounds(void)
+{
+    int armed = 1;
+    CHECK(rt_battery_alert(16, &armed) == 0);
+    CHECK(armed == 1);
+    CHECK(rt_battery_alert(15, &armed) == 1);
+    CHECK(rt_battery_alert(20, &armed) == 0);
+    CHECK(armed == 0);
+    CHECK(rt_battery_alert(21, &armed) == 0);
+    CHECK(armed == 1);
+}
+
+static void test_battery_alert_invalid(void)
+{
+    int armed = 1;
+    CHECK(rt_battery_alert(255, &armed) == 0);
+    CHECK(armed == 1);
+    CHECK(rt_battery_alert(-1, &armed) == 0);
+    CHECK(armed == 1);
+}
+
+static void test_version_cmp(void)
+{
+    CHECK(rt_version_cmp("v1.1.10", "v1.1.9") == 1);
+    CHECK(rt_version_cmp("v1.0.3", "v1.1.1") == -1);
+    CHECK(rt_version_cmp("1.1.4", "v1.1.4") == 0);
+    CHECK(rt_version_cmp("v1.1", "v1.1.0") == 0);
+    CHECK(rt_version_cmp("v0.0.0", "v1.0.3") == -1);
+    CHECK(rt_version_cmp("abc", "v0.0.0") == 0);
+    CHECK(rt_version_cmp("v1.1.4", "v1.0.3") == 1);
+}
+
+static void test_json_string(void)
+{
+    const char *json = "{\"tag_name\": \"v1.1.7\",\"x\":\"y\"}";
+    const char *cache = "{\"body\":\"voir \\\"tag_name\\\": \\\"v9\\\"\",\"name\":\"tag_name\","
+                        "\"tag_name\":\"v1.1.2\"}";
+    char out[32];
+    CHECK(rt_json_string(json, "tag_name", out, sizeof out) == 0);
+    CHECK(strcmp(out, "v1.1.7") == 0);
+    CHECK(rt_json_string(json, "absent", out, sizeof out) == -1);
+    CHECK(out[0] == '\0');
+    memset(out, 'z', sizeof out);
+    CHECK(rt_json_string(json, "tag_name", out, 4) == -1);
+    CHECK(out[0] == '\0');
+    CHECK(rt_json_string(json, "tag_name", out, 6) == -1);
+    CHECK(rt_json_string(json, "tag_name", out, 7) == 0);
+    CHECK(strcmp(out, "v1.1.7") == 0);
+    CHECK(rt_json_string(cache, "tag_name", out, sizeof out) == 0);
+    CHECK(strcmp(out, "v1.1.2") == 0);
+}
+
+static void test_json_asset_url(void)
+{
+    const char *json =
+        "{\"assets\":[{\"browser_download_url\":"
+        "\"https://github.com/o/r/releases/download/v1.1.7/notes.txt\"},"
+        "{\"browser_download_url\": "
+        "\"https://github.com/o/r/releases/download/v1.1.7/DriverJBL-Q-Custom.exe\"}]}";
+    char out[128];
+    CHECK(rt_json_asset_url(json, "DriverJBL-Q-Custom.exe", out, sizeof out) == 0);
+    CHECK(strcmp(out, "https://github.com/o/r/releases/download/v1.1.7/DriverJBL-Q-Custom.exe") == 0);
+    CHECK(rt_json_asset_url(json, "autre.exe", out, sizeof out) == -1);
+    CHECK(out[0] == '\0');
+    memset(out, 'z', sizeof out);
+    CHECK(rt_json_asset_url(json, "DriverJBL-Q-Custom.exe", out, 8) == -1);
+    CHECK(out[0] == '\0');
+}
+
+static void test_looks_like_exe(void)
+{
+    unsigned char buf[64];
+    memset(buf, 0, sizeof buf);
+    buf[0] = 'M';
+    buf[1] = 'Z';
+    CHECK(rt_looks_like_exe(buf, 64) == 1);
+    CHECK(rt_looks_like_exe(buf, 63) == 0);
+    buf[0] = '<';
+    buf[1] = '!';
+    CHECK(rt_looks_like_exe(buf, 64) == 0);
+}
+
 int main(void)
 {
     test_level_valid();
@@ -105,6 +221,15 @@ int main(void)
     test_connected_event_other();
     test_path_is_dongle();
     test_run_command();
+    test_battery_event();
+    test_battery_valid();
+    test_battery_alert();
+    test_battery_alert_bounds();
+    test_battery_alert_invalid();
+    test_version_cmp();
+    test_json_string();
+    test_json_asset_url();
+    test_looks_like_exe();
     printf("%d echec(s)\n", echecs);
     return echecs ? 1 : 0;
 }
