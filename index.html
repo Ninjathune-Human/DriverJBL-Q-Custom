@@ -53,6 +53,8 @@ h1 { font-size: clamp(2.75rem, 6vw, 5rem); font-weight: 600; letter-spacing: -0.
 .drawing .item { font: 400 20px var(--font); fill: var(--ink); }
 .drawing .chosen { font-weight: 600; }
 .drawing .sel { fill: var(--accent); }
+.drawing .track { fill: none; stroke: var(--line); stroke-width: 1; }
+.drawing .fill { fill: var(--ink); }
 .drawing .check { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -109,9 +111,12 @@ footer p { margin: 0 0 8px; max-width: 70ch; }
         <p class="fine">DriverJBL-Q-Custom.exe, moins de 300 Ko. Windows 10 et 11, 64 bits.</p>
       </div>
       <div class="drawing-wrap">
-<svg class="drawing" viewBox="0 0 480 504" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Menu de l'icône DriverJBL-Q Custom : état du casque et batterie, quatre niveaux de retour de la voix dont Moyen est choisi, son spatial, recherche de mise à jour, lancement au démarrage et Quitter">
+<svg class="drawing" viewBox="0 0 480 504" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Menu de l'icône DriverJBL-Q Custom : casque connecté avec une jauge de batterie à 80 %, quatre niveaux de retour de la voix dont Moyen est choisi, son spatial, recherche de mise à jour, lancement au démarrage et Quitter">
 <rect class="panel" x="40" y="20" width="400" height="464" rx="14"/>
-<text class="state" x="72" y="68">Casque connecté, batterie 80 %</text>
+<text class="item" x="96" y="68">Casque connecté</text>
+<rect class="track" x="284" y="54" width="80" height="10"/>
+<rect class="fill" x="286" y="56" width="61" height="6"/>
+<text class="item" x="378" y="68">80 %</text>
 <line class="sep" x1="56" y1="92" x2="424" y2="92"/>
 <text class="item" x="96" y="130">Éteint</text>
 <text class="item" x="96" y="170">Bas</text>
@@ -134,7 +139,7 @@ footer p { margin: 0 0 8px; max-width: 70ch; }
       <p class="intro">Le casque fonctionne avec les pilotes de Windows, mais il ne garde pas le retour de la voix d'un allumage à l'autre. DriverJBL-Q Custom s'en charge et affiche la batterie, rien de plus.</p>
       <ul class="points">
         <li><h3>Léger</h3><p>Moins de 300 Ko, contre 612 Mo pour QuantumENGINE. Aucun minuteur : au repos, il n'utilise pas le processeur.</p></li>
-        <li><h3>Automatique</h3><p>Il démarre avec Windows, attend le casque, puis renvoie le niveau choisi : Éteint, Bas, Moyen ou Haut. Le menu affiche la batterie, et une bulle prévient à 15 %.</p></li>
+        <li><h3>Automatique</h3><p>Il démarre avec Windows, attend le casque, puis renvoie le niveau choisi : Éteint, Bas, Moyen ou Haut. Le menu affiche la batterie en jauge, rouge à 15 % ou moins, et une bulle prévient à ce seuil.</p></li>
         <li><h3>Sans pilote</h3><p>Aucun pilote, aucun service, aucun traitement du son, aucun droit administrateur. Les mises à jour se font depuis le menu, seulement quand vous le demandez.</p></li>
       </ul>
     </section>
@@ -145,11 +150,11 @@ footer p { margin: 0 0 8px; max-width: 70ch; }
       <ol class="steps">
         <li><div><h3>Télécharger DriverJBL-Q Custom</h3><p>Récupérez <a href="https://github.com/ninjathune-human/DriverJBL-Q-Custom/releases/latest/download/DriverJBL-Q-Custom.exe">DriverJBL-Q-Custom.exe</a>, ou ouvrez la <a href="https://github.com/ninjathune-human/DriverJBL-Q-Custom/releases/latest">page des versions</a>.</p></div></li>
         <li><div><h3>Le lancer</h3><p>L'exécutable n'étant pas signé, un écran bleu SmartScreen peut apparaître : Informations complémentaires, puis Exécuter quand même. DriverJBL-Q Custom se copie alors dans <code>%LOCALAPPDATA%\Programs\DriverJBL-Q Custom</code>, remplace une version déjà lancée et démarrera avec Windows. Le fichier téléchargé peut ensuite être supprimé.</p></div></li>
-        <li><div><h3>Choisir le niveau</h3><p>Un clic sur l'icône ouvre le menu, éventuellement sous la flèche des icônes cachées. La première ligne indique l'état du casque et sa batterie. Au premier lancement, le niveau est Moyen et le lancement au démarrage de Windows est activé : vous pouvez changer l'un et l'autre.</p></div></li>
+        <li><div><h3>Choisir le niveau</h3><p>Un clic sur l'icône ouvre le menu, éventuellement sous la flèche des icônes cachées. La première ligne indique l'état du casque et sa batterie, en jauge. Au premier lancement, le niveau est Moyen et le lancement au démarrage de Windows est activé : vous pouvez changer l'un et l'autre.</p></div></li>
         <li><div><h3>Mettre à jour</h3><p>Rechercher une mise à jour, dans le menu, installe la dernière version et relance l'application. Rien n'est vérifié sans votre demande.</p></div></li>
       </ol>
       <p class="note">Quand le dongle est branché, Windows peut afficher une petite fenêtre JBL qui propose QuantumENGINE. Avec DriverJBL-Q Custom, elle est inutile : vous pouvez la fermer. Pour désinstaller, décochez le lancement au démarrage, choisissez Quitter, puis supprimez le dossier d'installation.</p>
-      <p class="note">Le retour de la voix a été vérifié sur un casque Quantum 600. La lecture de la batterie ne l'a pas encore été.</p>
+      <p class="note">Le retour de la voix et la lecture de la batterie ont été vérifiés sur un casque Quantum 600.</p>
     </section>
   </main>
 
