@@ -158,6 +158,10 @@ static DWORD WINAPI listen_thread(LPVOID param)
         ev = rt_connected_event(d->in_buf[i], got);
         if (ev == 0 || ev == 1)
             PostMessageW(d->target, d->msg, (WPARAM)ev, 0);
+        else if (rt_battery_event(d->in_buf[i], got))
+            /* Le niveau est dans l'octet 1 : pas de lecture en retour, donc pas d'aller-retour. */
+            PostMessageW(d->target, d->msg, 3,
+                         got >= 2 ? (LPARAM)d->in_buf[i][1] : (LPARAM)-1);
         start_read(d, i);                           /* en echec : collection retiree */
     }
 

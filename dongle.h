@@ -9,8 +9,10 @@
 typedef struct Dongle Dongle;
 
 /* NULL si aucun dongle (ou aucune collection ne repond a GET 0x50). Sinon demarre
- * le fil d'ecoute qui poste (target, msg, wParam, 0) avec wParam 1 = casque connecte,
- * 0 = casque eteint, 2 = plus aucune collection n'ecoute (le fil se termine alors).
+ * le fil d'ecoute qui poste (target, msg, wParam, lParam) avec wParam 1 = casque connecte,
+ * 0 = casque eteint, 2 = plus aucune collection n'ecoute (le fil se termine alors),
+ * 3 = notification de batterie (lParam = niveau lu dans le rapport, 0..255, ou -1 si
+ * le rapport est trop court) ; lParam vaut 0 sinon.
  * *present (si non NULL) = TRUE si au moins une interface du dongle a ete enumeree,
  * meme si aucune collection n'a repondu a GET 0x50 (echec transitoire possible). */
 Dongle *dongle_open(HWND target, UINT msg, BOOL *present);
