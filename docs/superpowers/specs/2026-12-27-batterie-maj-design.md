@@ -1,6 +1,6 @@
 # DriverJBL-Q Custom 1.1 : batterie, son spatial, mise à jour : conception
 
-Date : 27/12/2026. Statut : décisions validées par l'utilisateur, document à approuver.
+Date : 27/12/2026. Statut : validée par l'utilisateur, réalisée en version 1.1.
 Base : version publiée v1.0.3 (commit 8b52dd0), conception initiale `2026-11-27-retour-design.md`.
 
 ## Intention
@@ -124,3 +124,4 @@ Validés lors des relectures du code, ils priment sur les sections ci-dessus.
 - Échec de vérification : « Impossible de vérifier les mises à jour (HTTP 403). » ou « (erreur N). », selon la cause.
 - Mise à jour : téléchargement refusé s'il est tronqué (taille annoncée), trop gros (4 Mo) ou sans en-tête `MZ` ; un ancien `.old` encore verrouillé fait annuler proprement ; l'appli attend jusqu'à 15 s la fin d'une installation avant de se fermer ; si la relance échoue, elle continue et prévient que la mise à jour prendra effet au prochain démarrage.
 - Installation : la bulle désigne l'exe de l'instance fermée (par exemple celui de la v1.0.3 dans `C:\Program Files`) comme « ancien fichier » à supprimer, sinon le fichier téléchargé. La copie perd la marque « téléchargé d'Internet » et l'attribut lecture seule. Si la copie échoue, une bulle le dit et indique d'où l'appli fonctionne.
+- Son spatial : le README ne mentionne pas DTS Headphone:X ni DTS Sound Unbound pour le Quantum 600, faute d'avoir pu confirmer la licence ; il renvoie seulement aux réglages de son de Windows.
