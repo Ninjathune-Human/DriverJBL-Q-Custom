@@ -149,6 +149,28 @@ static void test_battery_alert_invalid(void)
     CHECK(armed == 1);
 }
 
+static void test_gauge_fill(void)
+{
+    CHECK(rt_gauge_fill(0, 80) == 0);
+    CHECK(rt_gauge_fill(1, 80) == 1);
+    CHECK(rt_gauge_fill(15, 80) == 12);
+    CHECK(rt_gauge_fill(50, 80) == 40);
+    CHECK(rt_gauge_fill(100, 80) == 80);
+    CHECK(rt_gauge_fill(101, 80) == 0);
+    CHECK(rt_gauge_fill(-1, 80) == 0);
+    CHECK(rt_gauge_fill(50, 0) == 0);
+}
+
+static void test_gauge_low(void)
+{
+    CHECK(rt_gauge_low(0) == 1);
+    CHECK(rt_gauge_low(15) == 1);
+    CHECK(rt_gauge_low(16) == 0);
+    CHECK(rt_gauge_low(100) == 0);
+    CHECK(rt_gauge_low(-1) == 0);
+    CHECK(rt_gauge_low(101) == 0);
+}
+
 static void test_version_cmp(void)
 {
     CHECK(rt_version_cmp("v1.1.10", "v1.1.9") == 1);
@@ -226,6 +248,8 @@ int main(void)
     test_battery_alert();
     test_battery_alert_bounds();
     test_battery_alert_invalid();
+    test_gauge_fill();
+    test_gauge_low();
     test_version_cmp();
     test_json_string();
     test_json_asset_url();

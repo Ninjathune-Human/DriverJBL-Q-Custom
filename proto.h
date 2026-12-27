@@ -116,6 +116,21 @@ static inline int rt_battery_alert(int level, int *armed)
     return 0;
 }
 
+/* ---- Jauge du menu ---- */
+
+/* Pixels remplis d'une jauge de largeur utile `width` pour un niveau 0..100 (0 si invalide). */
+static inline int rt_gauge_fill(int level, int width)
+{
+    if (width <= 0 || !rt_battery_valid(level)) return 0;
+    return (width * level + 50) / 100;
+}
+
+/* 1 si la jauge doit etre rouge (niveau valide, au seuil d'alerte ou en dessous). */
+static inline int rt_gauge_low(int level)
+{
+    return rt_battery_valid(level) && level <= RT_BATTERY_ALERT;
+}
+
 /* ---- Versions "vX.Y.Z" ---- */
 
 /* Lit les trois composants ("v" facultatif, composants absents a 0, texte illisible = 0.0.0). */
