@@ -114,3 +114,13 @@ Infobulle : `DriverJBL-Q Custom · Moyen · Casque connecté · 80 %` (le dernie
 - Format de version `v1.1.<n° de run>` à partir de cette version.
 - Barrière de taille portée à 300 Ko.
 - Bulle d'information unique après l'auto-installation.
+
+## Écarts décidés pendant la réalisation
+
+Validés lors des relectures du code, ils priment sur les sections ci-dessus.
+
+- Menu : pas de ligne « Batterie » à part. La ligne d'état devient « Casque connecté, batterie 80 % » quand le niveau est connu, pour que les commandes gardent leur place quel que soit l'état du casque.
+- Notification `0x08` : le niveau est lu dans son octet 1 (événement wParam 3, lParam = niveau) ; `0x49` n'est relu que si le rapport est trop court. Pas d'aller-retour lecture-notification possible.
+- Échec de vérification : « Impossible de vérifier les mises à jour (HTTP 403). » ou « (erreur N). », selon la cause.
+- Mise à jour : téléchargement refusé s'il est tronqué (taille annoncée), trop gros (4 Mo) ou sans en-tête `MZ` ; un ancien `.old` encore verrouillé fait annuler proprement ; l'appli attend jusqu'à 15 s la fin d'une installation avant de se fermer ; si la relance échoue, elle continue et prévient que la mise à jour prendra effet au prochain démarrage.
+- Installation : la bulle désigne l'exe de l'instance fermée (par exemple celui de la v1.0.3 dans `C:\Program Files`) comme « ancien fichier » à supprimer, sinon le fichier téléchargé. La copie perd la marque « téléchargé d'Internet » et l'attribut lecture seule. Si la copie échoue, une bulle le dit et indique d'où l'appli fonctionne.
