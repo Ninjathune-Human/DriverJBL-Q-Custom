@@ -1,5 +1,6 @@
 /* DriverJBL-Q-Custom.c - appli residente de zone de notification : renvoie le niveau de sidetone au dongle
- * JBL Quantum 600 a chaque connexion du casque. Icone, menu, reglages ; acces HID dans dongle.c. */
+ * JBL Quantum 600 a chaque connexion du casque et affiche la batterie. Icone, menu, reglages,
+ * installation dans le dossier utilisateur ; acces HID dans dongle.c, mise a jour dans update.c. */
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -14,11 +15,14 @@
 
 #include "proto.h"
 #include "dongle.h"
+#include "update.h"
 
 /* ---- Constantes ---- */
 
 #define WM_TRAY          (WM_APP + 1)   /* message de rappel de l'icone */
 #define WM_DONGLE        (WM_APP + 2)   /* evenements du fil d'ecoute du dongle */
+#define WM_UPDATE_CHECKED (WM_APP + 3)  /* wParam = resultat, lParam = UpdateInfo* a liberer */
+#define WM_UPDATE_DONE   (WM_APP + 4)   /* wParam = resultat de l'installation */
 #define TRAY_UID         1
 #define TIMER_APPLY      1              /* 100 ms apres la connexion du casque */
 #define TIMER_RESCAN     2              /* 500 ms : regroupe les changements */
@@ -26,14 +30,21 @@
 #define DELAY_RESCAN_MS  500
 #define DELAY_RETRY_MS   1000           /* nouvelle tentative : dongle present mais muet */
 #define MAX_RETRIES      5              /* nouvelles recherches consecutives sans evenement */
+#define CLOSE_WAIT_MS    5000           /* fermeture d'une instance deja lancee */
+#define INSTALL_WAIT_MS  15000          /* fin d'une installation en cours, a la fermeture */
 #define ICON_TRAY_DARK   2              /* casque blanc : barre des taches sombre */
 #define ICON_TRAY_LIGHT  3              /* casque fonce : barre des taches claire */
 #define DEFAULT_LEVEL    2              /* Moyen */
 
-enum { IDM_LEVEL0 = 100, IDM_LEVEL1, IDM_LEVEL2, IDM_LEVEL3, IDM_AUTOSTART, IDM_QUIT };
+enum { IDM_LEVEL0 = 100, IDM_LEVEL1, IDM_LEVEL2, IDM_LEVEL3, IDM_AUTOSTART, IDM_QUIT,
+       IDM_SPATIAL, IDM_UPDATE };
 
 enum { ST_NO_DONGLE, ST_HEADSET_OFF, ST_HEADSET_ON };
 
+#define APP_TITLE        L"DriverJBL-Q Custom"
+#define WND_CLASS        L"DriverJBLQCustomWnd"
+#define MUTEX_NAME       L"DriverJBL-Q-Custom.Instance"
+#define INSTALL_TARGET   L"%LOCALAPPDATA%\\Programs\\DriverJBL-Q Custom\\DriverJBL-Q-Custom.exe"
 #define KEY_SETTINGS     L"Software\\DriverJBL-Q Custom"
 #define KEY_RUN          L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 #define VALUE_LEVEL      L"Level"
@@ -46,6 +57,7 @@ static const wchar_t *const LEVEL_NAMES[RT_LEVEL_MAX + 1] = {
 static const wchar_t *const STATE_NAMES[] = {
     L"Dongle absent", L"Casque \u00e9teint", L"Casque connect\u00e9"
 };
+#define MSG_CHECK_FAILED L"Impossible de v\u00e9rifier les mises \u00e0 jour"
 
 /* ---- Etat global ---- */
 
@@ -56,7 +68,13 @@ static int       g_level = DEFAULT_LEVEL;
 static int       g_state = ST_NO_DONGLE;
 static Dongle   *g_dongle;
 static HDEVNOTIFY g_devnotify;
-static int       g_retries;   /* remis a 0 : peripherique, reveil, casque annonce */
+static int       g_retries;          /* remis a 0 : peripherique, reveil, casque annonce */
+static int       g_battery = -1;     /* pourcentage, -1 si inconnu */
+static int       g_battery_armed = 1;
+static HANDLE    g_mutex;            /* instance unique, cree sans proprietaire */
+static BOOL      g_update_busy;      /* verification ou installation en cours */
+static HANDLE    g_install_thread;   /* fil d'installation, attendu a la fermeture */
+static BOOL      g_install_failed;   /* copie dans le dossier utilisateur impossible */
 
 /* ---- Reglages (registre) ---- */
 
@@ -90,16 +108,21 @@ static void settings_save_level(int level)
     RegCloseKey(key);
 }
 
+/* Chemin complet de l'exe en cours ; FALSE s'il ne tient pas dans le tampon. */
+static BOOL exe_path(wchar_t *buf, DWORD cap)
+{
+    DWORD n = GetModuleFileNameW(NULL, buf, cap);
+    return n != 0 && n < cap;
+}
+
 /* Ecrit la valeur Run avec le chemin courant de l'exe, entre guillemets. */
 static void autostart_write(void)
 {
     wchar_t exe[MAX_PATH];
     wchar_t cmd[MAX_PATH + 3];
-    DWORD n;
     HKEY key;
 
-    n = GetModuleFileNameW(NULL, exe, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) return;
+    if (!exe_path(exe, MAX_PATH)) return;
     if (rt_run_command(cmd, sizeof(cmd) / sizeof(cmd[0]), exe) != 0) return;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, KEY_RUN, 0, NULL, 0, KEY_SET_VALUE,
                         NULL, &key, NULL) != ERROR_SUCCESS)
@@ -153,7 +176,6 @@ static void settings_first_run(void)
 
 /* ---- Application du niveau ---- */
 
-/* Envoie le niveau enregistre, sauf si le dongle l'a deja. */
 static void apply_level(void)
 {
     /* Envoi systematique, comme QuantumENGINE : le dongle peut annoncer
@@ -163,6 +185,34 @@ static void apply_level(void)
 }
 
 static void tray_update(void);
+static void tray_balloon(const wchar_t *title, const wchar_t *text, DWORD info_flags);
+
+/* ---- Batterie ---- */
+
+/* Retient un niveau lu (invalide = inconnu) et affiche l'alerte de batterie faible une fois. */
+static void battery_apply(int raw)
+{
+    wchar_t text[64];
+
+    g_battery = rt_battery_valid(raw) ? raw : -1;
+    tray_update();
+    if (rt_battery_alert(raw, &g_battery_armed)) {
+        StringCchPrintfW(text, ARRAYSIZE(text), L"Batterie faible : %d %%", raw);
+        tray_balloon(APP_TITLE, text, NIIF_WARNING);
+    }
+}
+
+/* Lit le niveau aupres du dongle (casque connecte seulement). */
+static void battery_refresh(void)
+{
+    unsigned char value = 0;
+
+    if (g_dongle && g_state == ST_HEADSET_ON
+        && dongle_get(g_dongle, RT_MSG_BATTERY_GET, &value) == 0)
+        battery_apply((int)value);
+    else
+        battery_apply(-1);
+}
 
 /* Ferme puis rouvre le dongle et relit l'etat du casque. */
 static void rescan(void)
@@ -174,6 +224,7 @@ static void rescan(void)
     KillTimer(g_hwnd, TIMER_APPLY);
     dongle_close(g_dongle);
     g_dongle = NULL;
+    g_battery = -1;
     /* Messages restes en file d'une session fermee : ils ne doivent pas atteindre la suivante. */
     while (PeekMessageW(&m, g_hwnd, WM_DONGLE, WM_DONGLE, PM_REMOVE)) {}
 
@@ -207,6 +258,7 @@ static int tray_icon_id(void)
     return light ? ICON_TRAY_LIGHT : ICON_TRAY_DARK;
 }
 
+/* Infobulle : "DriverJBL-Q Custom . <Niveau> . <etat>[ . NN %]". */
 static void tray_fill(NOTIFYICONDATAW *nid)
 {
     ZeroMemory(nid, sizeof(*nid));
@@ -218,8 +270,13 @@ static void tray_fill(NOTIFYICONDATAW *nid)
     nid->hIcon = (HICON)LoadImageW(g_inst, MAKEINTRESOURCEW(tray_icon_id()), IMAGE_ICON,
                                    GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
-    StringCchPrintfW(nid->szTip, ARRAYSIZE(nid->szTip), L"DriverJBL-Q Custom \u00b7 %ls \u00b7 %ls",
-                     LEVEL_NAMES[g_level], STATE_NAMES[g_state]);
+    if (g_battery >= 0)
+        StringCchPrintfW(nid->szTip, ARRAYSIZE(nid->szTip),
+                         L"DriverJBL-Q Custom \u00b7 %ls \u00b7 %ls \u00b7 %d %%",
+                         LEVEL_NAMES[g_level], STATE_NAMES[g_state], g_battery);
+    else
+        StringCchPrintfW(nid->szTip, ARRAYSIZE(nid->szTip), L"DriverJBL-Q Custom \u00b7 %ls \u00b7 %ls",
+                         LEVEL_NAMES[g_level], STATE_NAMES[g_state]);
 }
 
 static void tray_add(void)
@@ -230,7 +287,6 @@ static void tray_add(void)
     if (nid.hIcon) DestroyIcon(nid.hIcon);
 }
 
-/* Met a jour l'infobulle : "DriverJBL-Q Custom . <Niveau> . <etat>". */
 static void tray_update(void)
 {
     NOTIFYICONDATAW nid;
@@ -249,21 +305,169 @@ static void tray_remove(void)
     Shell_NotifyIconW(NIM_DELETE, &nid);
 }
 
+/* Bulle de notification ; info_flags = NIIF_INFO ou NIIF_WARNING. */
+static void tray_balloon(const wchar_t *title, const wchar_t *text, DWORD info_flags)
+{
+    NOTIFYICONDATAW nid;
+    ZeroMemory(&nid, sizeof(nid));
+    nid.cbSize = (DWORD)sizeof(nid);
+    nid.hWnd = g_hwnd;
+    nid.uID = TRAY_UID;
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = info_flags;
+    StringCchCopyW(nid.szInfoTitle, ARRAYSIZE(nid.szInfoTitle), title);
+    StringCchCopyW(nid.szInfo, ARRAYSIZE(nid.szInfo), text);   /* tronque si trop long */
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+/* ---- Mise a jour sur demande ---- */
+
+static int update_box(const wchar_t *text, UINT type)
+{
+    return MessageBoxW(g_hwnd, text, APP_TITLE, type | MB_SETFOREGROUND | MB_TOPMOST);
+}
+
+/* Fil de verification : ne touche a rien de l'interface, poste seulement son resultat. */
+static DWORD WINAPI check_thread(LPVOID param)
+{
+    UpdateInfo *info = (UpdateInfo *)param;
+    int r = update_check(APP_VERSION, info);
+
+    if (!PostMessageW(g_hwnd, WM_UPDATE_CHECKED, (WPARAM)(INT_PTR)r, (LPARAM)info))
+        HeapFree(GetProcessHeap(), 0, info);
+    return 0;
+}
+
+/* Fil d'installation : remplace l'exe en cours puis poste le resultat. */
+static DWORD WINAPI install_thread(LPVOID param)
+{
+    UpdateInfo *info = (UpdateInfo *)param;
+    wchar_t exe[MAX_PATH];
+    int r = UPD_ERR_FILE;
+
+    if (exe_path(exe, MAX_PATH)) r = update_install(info->url, exe);
+    HeapFree(GetProcessHeap(), 0, info);
+    PostMessageW(g_hwnd, WM_UPDATE_DONE, (WPARAM)(INT_PTR)r, 0);
+    return 0;
+}
+
+static void update_start(void)
+{
+    UpdateInfo *info;
+    HANDLE thread;
+
+    if (g_update_busy) return;   /* clic pendant une verification ou une installation */
+    info = (UpdateInfo *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(UpdateInfo));
+    if (!info) return;
+    g_update_busy = TRUE;
+    thread = CreateThread(NULL, 0, check_thread, info, 0, NULL);
+    if (!thread) {
+        HeapFree(GetProcessHeap(), 0, info);
+        g_update_busy = FALSE;
+        update_box(MSG_CHECK_FAILED L".", MB_ICONWARNING);
+        return;
+    }
+    CloseHandle(thread);
+}
+
+static void update_failed(void)
+{
+    g_update_busy = FALSE;
+    update_box(L"La mise \u00e0 jour a \u00e9chou\u00e9. L'ancienne version reste en place.", MB_ICONWARNING);
+}
+
+/* Resultat de la verification : message, puis installation si l'utilisateur accepte. */
+static void update_checked(int r, UpdateInfo *info)
+{
+    wchar_t text[160];
+
+    if (r != UPD_OK) {
+        if (info->detail != 0 && info->http)
+            StringCchPrintfW(text, ARRAYSIZE(text), MSG_CHECK_FAILED L" (HTTP %lu).", info->detail);
+        else if (info->detail != 0)
+            StringCchPrintfW(text, ARRAYSIZE(text), MSG_CHECK_FAILED L" (erreur %lu).", info->detail);
+        else
+            StringCchCopyW(text, ARRAYSIZE(text), MSG_CHECK_FAILED L".");
+        HeapFree(GetProcessHeap(), 0, info);
+        g_update_busy = FALSE;
+        update_box(text, MB_ICONWARNING);
+        return;
+    }
+    if (!info->newer) {
+        HeapFree(GetProcessHeap(), 0, info);
+        g_update_busy = FALSE;
+        StringCchPrintfW(text, ARRAYSIZE(text), L"Vous avez la derni\u00e8re version (%hs).", APP_VERSION);
+        update_box(text, MB_ICONINFORMATION);
+        return;
+    }
+    StringCchPrintfW(text, ARRAYSIZE(text), L"La version %hs est disponible. L'installer maintenant ?",
+                     info->tag);
+    if (update_box(text, MB_YESNO | MB_ICONQUESTION) != IDYES) {
+        HeapFree(GetProcessHeap(), 0, info);
+        g_update_busy = FALSE;
+        return;
+    }
+    g_install_thread = CreateThread(NULL, 0, install_thread, info, 0, NULL);   /* info lui revient */
+    if (!g_install_thread) {
+        HeapFree(GetProcessHeap(), 0, info);
+        update_failed();
+    }
+}
+
+/* Installation terminee : on relance la nouvelle version et on s'efface. */
+static void update_done(int r)
+{
+    wchar_t exe[MAX_PATH];
+
+    if (g_install_thread) {
+        CloseHandle(g_install_thread);
+        g_install_thread = NULL;
+    }
+    if (r != UPD_OK) {
+        update_failed();
+        return;
+    }
+    if (exe_path(exe, MAX_PATH)) {
+        /* Le mutex est libere d'abord : la nouvelle instance n'a rien a reprendre. */
+        CloseHandle(g_mutex);
+        g_mutex = NULL;
+        if ((INT_PTR)ShellExecuteW(NULL, L"open", exe, NULL, NULL, SW_SHOWNORMAL) > 32) {
+            DestroyWindow(g_hwnd);
+            return;
+        }
+        g_mutex = CreateMutexW(NULL, FALSE, MUTEX_NAME);   /* relance impossible : on reste */
+    }
+    g_update_busy = FALSE;
+    update_box(L"La mise \u00e0 jour est install\u00e9e. Elle prendra effet au prochain d\u00e9marrage.",
+               MB_ICONINFORMATION);
+}
+
 /* ---- Menu ---- */
 
 static void menu_show(HWND hwnd)
 {
-    HMENU menu = CreatePopupMenu();
+    HMENU menu;
     POINT pt;
     UINT cmd;
+    wchar_t state[48];
     int i;
 
+    if (g_state == ST_HEADSET_ON) battery_refresh();
+    menu = CreatePopupMenu();
     if (!menu) return;
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, STATE_NAMES[g_state]);
+    /* La batterie est sur la ligne d'etat : les commandes gardent leur place quel que soit l'etat. */
+    if (g_state == ST_HEADSET_ON && g_battery >= 0)
+        StringCchPrintfW(state, ARRAYSIZE(state), L"%ls, batterie %d %%", STATE_NAMES[g_state], g_battery);
+    else
+        StringCchCopyW(state, ARRAYSIZE(state), STATE_NAMES[g_state]);
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, state);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     for (i = 0; i <= RT_LEVEL_MAX; i++)
         AppendMenuW(menu, MF_STRING, (UINT_PTR)(IDM_LEVEL0 + i), LEVEL_NAMES[i]);
     CheckMenuRadioItem(menu, IDM_LEVEL0, IDM_LEVEL3, (UINT)(IDM_LEVEL0 + g_level), MF_BYCOMMAND);
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, IDM_SPATIAL, L"Son spatial\u2026");
+    AppendMenuW(menu, MF_STRING, IDM_UPDATE, L"Rechercher une mise \u00e0 jour");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING | (autostart_enabled() ? MF_CHECKED : MF_UNCHECKED),
                 IDM_AUTOSTART, L"Lancer au d\u00e9marrage de Windows");
@@ -280,6 +484,10 @@ static void menu_show(HWND hwnd)
         settings_save_level(g_level);
         tray_update();
         if (g_state == ST_HEADSET_ON) apply_level();
+    } else if (cmd == IDM_SPATIAL) {
+        ShellExecuteW(NULL, L"open", L"ms-settings:sound", NULL, NULL, SW_SHOWNORMAL);
+    } else if (cmd == IDM_UPDATE) {
+        update_start();
     } else if (cmd == IDM_AUTOSTART) {
         autostart_set(!autostart_enabled());
     } else if (cmd == IDM_QUIT) {
@@ -312,6 +520,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             tray_update();
         } else if (wp == 0) {
             g_state = ST_HEADSET_OFF;
+            g_battery = -1;
             tray_update();
         } else if (wp == 2) {
             /* Plus aucune collection n'ecoute : nouvelle recherche, bornee par le meme compteur. */
@@ -319,13 +528,27 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 g_retries++;
                 SetTimer(hwnd, TIMER_RESCAN, DELAY_RESCAN_MS, NULL);
             }
+        } else if (wp == 3 && g_state == ST_HEADSET_ON) {
+            if (lp >= 0) battery_apply((int)lp);   /* niveau porte par la notification */
+            else battery_refresh();
         }
+        return 0;
+    }
+    if (msg == WM_UPDATE_CHECKED) {
+        update_checked((int)(INT_PTR)wp, (UpdateInfo *)lp);
+        return 0;
+    }
+    if (msg == WM_UPDATE_DONE) {
+        update_done((int)(INT_PTR)wp);
         return 0;
     }
     if (msg == WM_TIMER) {
         if (wp == TIMER_APPLY) {
             KillTimer(hwnd, TIMER_APPLY);
-            if (g_state == ST_HEADSET_ON) apply_level();
+            if (g_state == ST_HEADSET_ON) {
+                apply_level();
+                battery_refresh();
+            }
         } else if (wp == TIMER_RESCAN) {
             KillTimer(hwnd, TIMER_RESCAN);
             rescan();
@@ -351,6 +574,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return TRUE;
     }
     if (msg == WM_DESTROY) {
+        /* Une installation en cours ne doit pas etre coupee entre ses deux renommages. */
+        if (g_install_thread) {
+            WaitForSingleObject(g_install_thread, INSTALL_WAIT_MS);
+            CloseHandle(g_install_thread);
+            g_install_thread = NULL;
+        }
         KillTimer(hwnd, TIMER_APPLY);
         KillTimer(hwnd, TIMER_RESCAN);
         if (g_devnotify) UnregisterDeviceNotification(g_devnotify);
@@ -364,18 +593,152 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+/* ---- Installation dans le dossier utilisateur et instance unique ---- */
+
+static BOOL install_target(wchar_t *path, DWORD cap)
+{
+    DWORD n = ExpandEnvironmentStringsW(INSTALL_TARGET, path, cap);
+    return n != 0 && n <= cap && path[0] != L'%';
+}
+
+/* Ferme une instance deja lancee (une v1.0.x comprise) et attend la fin de son processus,
+ * CLOSE_WAIT_MS au plus. image (peut etre NULL) recoit le chemin de son exe, vide si inconnu. */
+static void close_running_instance(wchar_t *image, DWORD cap)
+{
+    HWND other;
+    HANDLE process;
+    DWORD pid = 0, size = cap;
+
+    if (image && cap) image[0] = L'\0';
+    other = FindWindowW(WND_CLASS, NULL);
+    if (!other) return;
+    GetWindowThreadProcessId(other, &pid);
+    process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process)
+        process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    else if (image && cap && !QueryFullProcessImageNameW(process, 0, image, &size))
+        image[0] = L'\0';
+    PostMessageW(other, WM_CLOSE, 0, 0);
+    if (process) {
+        WaitForSingleObject(process, CLOSE_WAIT_MS);
+        CloseHandle(process);
+    }
+}
+
+/* Cree un dossier et son parent (deja presents : sans effet). */
+static void make_dirs(const wchar_t *file)
+{
+    wchar_t dir[MAX_PATH];
+    wchar_t *slash;
+
+    if (FAILED(StringCchCopyW(dir, ARRAYSIZE(dir), file))) return;
+    slash = wcsrchr(dir, L'\\');
+    if (!slash) return;
+    *slash = L'\0';                       /* ...\Programs\DriverJBL-Q Custom */
+    slash = wcsrchr(dir, L'\\');
+    if (slash) {
+        *slash = L'\0';                   /* ...\Programs */
+        CreateDirectoryW(dir, NULL);
+        *slash = L'\\';
+    }
+    CreateDirectoryW(dir, NULL);
+}
+
+/* Si l'exe ne tourne pas depuis le dossier utilisateur : s'y copie, lance la copie et renvoie
+ * TRUE (l'appelant quitte). En cas d'echec, continue depuis l'emplacement courant. La copie
+ * n'est lancee qu'apres une copie reussie : pas de relance en boucle possible. */
+static BOOL self_install(const wchar_t *exe)
+{
+    wchar_t target[MAX_PATH], previous[MAX_PATH], stream[MAX_PATH + 32], params[MAX_PATH + 16];
+    const wchar_t *old;
+
+    if (!install_target(target, MAX_PATH)) {
+        g_install_failed = TRUE;
+        return FALSE;
+    }
+    if (lstrcmpiW(exe, target) == 0) return FALSE;
+
+    close_running_instance(previous, MAX_PATH);
+    make_dirs(target);
+    if (!CopyFileW(exe, target, FALSE)) {
+        g_install_failed = TRUE;
+        return FALSE;
+    }
+    SetFileAttributesW(target, FILE_ATTRIBUTE_NORMAL);   /* une copie en lecture seule bloquerait les mises a jour */
+    /* La copie garde la marque "telechargee d'Internet" : on la retire pour eviter
+       une seconde alerte SmartScreen sur l'exe installe. */
+    if (SUCCEEDED(StringCchPrintfW(stream, ARRAYSIZE(stream), L"%ls:Zone.Identifier", target)))
+        DeleteFileW(stream);
+
+    /* Fichier devenu inutile : l'ancienne instance fermee (Program Files...), sinon celui-ci. */
+    old = (previous[0] && lstrcmpiW(previous, exe) != 0 && lstrcmpiW(previous, target) != 0)
+        ? previous : exe;
+    if (FAILED(StringCchPrintfW(params, ARRAYSIZE(params), L"/installed \"%ls\"", old)))
+        return FALSE;
+    return (INT_PTR)ShellExecuteW(NULL, L"open", target, params, NULL, SW_SHOWNORMAL) > 32;
+}
+
+/* Une seule instance : une instance deja lancee est fermee et remplacee. */
+static BOOL single_instance(void)
+{
+    g_mutex = CreateMutexW(NULL, FALSE, MUTEX_NAME);
+    if (g_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(g_mutex);
+        close_running_instance(NULL, 0);
+        g_mutex = CreateMutexW(NULL, FALSE, MUTEX_NAME);
+        if (g_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+            CloseHandle(g_mutex);
+            g_mutex = NULL;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+/* Bulle apres une installation : lancement avec /installed "<ancien fichier>". */
+static void installed_notice(void)
+{
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    wchar_t text[256];
+
+    if (!argv) return;
+    if (argc >= 3 && lstrcmpiW(argv[1], L"/installed") == 0) {
+        StringCchPrintfW(text, ARRAYSIZE(text),   /* tronque si le chemin est tres long */
+                         L"Install\u00e9 dans votre dossier utilisateur. "
+                         L"Vous pouvez supprimer l'ancien fichier : %ls", argv[2]);
+        tray_balloon(APP_TITLE, text, NIIF_INFO);
+    }
+    LocalFree(argv);
+}
+
+/* Bulle si la copie dans le dossier utilisateur a echoue. */
+static void install_failed_notice(void)
+{
+    wchar_t exe[MAX_PATH], text[256];
+
+    if (!g_install_failed || !exe_path(exe, MAX_PATH)) return;
+    StringCchPrintfW(text, ARRAYSIZE(text),
+                     L"Installation impossible dans votre dossier utilisateur. "
+                     L"L'application fonctionne depuis : %ls", exe);
+    tray_balloon(APP_TITLE, text, NIIF_WARNING);
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 {
     WNDCLASSEXW wc;
-    HANDLE mutex;
+    wchar_t exe[MAX_PATH];
     MSG msg;
 
     (void)prev; (void)cmdline; (void)show;
-
-    mutex = CreateMutexW(NULL, FALSE, L"DriverJBL-Q-Custom.Instance");
-    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) return 0;
-
     g_inst = inst;
+
+    if (exe_path(exe, MAX_PATH)) {
+        update_cleanup(exe);               /* .old laisse par la derniere mise a jour */
+        if (self_install(exe)) return 0;   /* la copie installee prend le relais */
+    }
+    if (!single_instance()) return 0;
+
     settings_first_run();
     g_level = settings_load_level();
     if (autostart_enabled()) autostart_write();   /* exe deplace depuis l'activation */
@@ -386,15 +749,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     wc.cbSize = (UINT)sizeof(wc);
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"DriverJBLQCustomWnd";
+    wc.lpszClassName = WND_CLASS;
     if (!RegisterClassExW(&wc)) return 1;
 
     /* Fenetre ordinaire, jamais affichee (HWND_MESSAGE ne recoit pas TaskbarCreated). */
-    g_hwnd = CreateWindowExW(0, wc.lpszClassName, L"DriverJBL-Q Custom", WS_OVERLAPPED,
+    g_hwnd = CreateWindowExW(0, wc.lpszClassName, APP_TITLE, WS_OVERLAPPED,
                              0, 0, 0, 0, NULL, NULL, inst, NULL);
     if (!g_hwnd) return 1;
 
     tray_add();
+    installed_notice();
+    install_failed_notice();
 
     {
         DEV_BROADCAST_DEVICEINTERFACE_W filter;

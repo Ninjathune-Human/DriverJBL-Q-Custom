@@ -29,6 +29,8 @@ jobs:
     concurrency:
       group: release
       cancel-in-progress: false
+    env:
+      APP_VERSION: v1.1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,8 +43,8 @@ jobs:
         run: |
           SIZE=$(stat -c %s DriverJBL-Q-Custom.exe)
           echo "DriverJBL-Q-Custom.exe : $SIZE octets"
-          if [ "$SIZE" -ge 204800 ]; then
-            echo "DriverJBL-Q-Custom.exe dépasse 200 Ko" >&2
+          if [ "$SIZE" -ge 307200 ]; then
+            echo "DriverJBL-Q-Custom.exe dépasse 300 Ko" >&2
             exit 1
           fi
 
@@ -51,13 +53,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.${{ github.run_number }}"
+          TAG="$APP_VERSION"
           # Relance du workflow : la version existe déjà, on passe directement au tag deploye.
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" DriverJBL-Q-Custom.exe \
             --target "$GITHUB_SHA" \
             --title "DriverJBL-Q Custom $TAG" \
             --latest \
-            --notes "Exécutable autonome pour Windows 10 et 11 (64 bits), moins de 200 Ko, sans pilote ni installation.
+            --notes "Exécutable autonome pour Windows 10 et 11 (64 bits), moins de 300 Ko, sans pilote ni droits administrateur. Au premier lancement, il s'installe dans votre dossier utilisateur.
 
           Prérequis : casque JBL Quantum 600 avec son dongle 2,4 GHz. Voir l'installation dans le README."
 
