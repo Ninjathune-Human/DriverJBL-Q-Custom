@@ -1,6 +1,6 @@
 # DriverJBL-Q Custom 1.1.5 : jauge de batterie dans le menu : conception
 
-Date : 28/12/2026. Statut : à approuver.
+Date : 28/12/2026. Statut : validée par l'utilisateur, réalisée en version 1.1.5.
 
 ## Intention
 
