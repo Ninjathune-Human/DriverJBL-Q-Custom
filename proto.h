@@ -20,6 +20,7 @@
 #define RT_MSG_BATTERY_NOTIFY  0x08
 #define RT_BATTERY_ALERT       15     /* alerte a ce niveau ou en dessous */
 #define RT_BATTERY_REARM       20     /* alerte rearmee au-dessus de ce niveau */
+#define RT_BATTERY_WARN        30     /* jauge orange jusqu'a ce niveau */
 
 /* 1 si le niveau de sidetone est dans [0, RT_LEVEL_MAX]. */
 static inline int rt_level_valid(int level)
@@ -125,10 +126,28 @@ static inline int rt_gauge_fill(int level, int width)
     return (width * level + 50) / 100;
 }
 
-/* 1 si la jauge doit etre rouge (niveau valide, au seuil d'alerte ou en dessous). */
-static inline int rt_gauge_low(int level)
+/* Teinte de la jauge : RT_TONE_LOW au seuil d'alerte ou en dessous, RT_TONE_WARN jusqu'a
+ * RT_BATTERY_WARN, RT_TONE_OK au-dessus, RT_TONE_NONE si le niveau est invalide. */
+enum { RT_TONE_NONE = -1, RT_TONE_OK, RT_TONE_WARN, RT_TONE_LOW };
+
+static inline int rt_gauge_tone(int level)
 {
-    return rt_battery_valid(level) && level <= RT_BATTERY_ALERT;
+    if (!rt_battery_valid(level)) return RT_TONE_NONE;
+    if (level <= RT_BATTERY_ALERT) return RT_TONE_LOW;
+    if (level <= RT_BATTERY_WARN) return RT_TONE_WARN;
+    return RT_TONE_OK;
+}
+
+/* ---- Curseur des niveaux ---- */
+
+/* Indice du cran le plus proche de x ; crans en first + i * step, i de 0 a count - 1. */
+static inline int rt_slider_pick(int x, int first, int step, int count)
+{
+    int i;
+
+    if (step <= 0 || count <= 0 || x <= first) return 0;
+    i = (x - first + step / 2) / step;
+    return i < count ? i : count - 1;
 }
 
 /* ---- Versions "vX.Y.Z" ---- */

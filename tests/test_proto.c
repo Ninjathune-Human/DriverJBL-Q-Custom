@@ -161,14 +161,28 @@ static void test_gauge_fill(void)
     CHECK(rt_gauge_fill(50, 0) == 0);
 }
 
-static void test_gauge_low(void)
+static void test_gauge_tone(void)
 {
-    CHECK(rt_gauge_low(0) == 1);
-    CHECK(rt_gauge_low(15) == 1);
-    CHECK(rt_gauge_low(16) == 0);
-    CHECK(rt_gauge_low(100) == 0);
-    CHECK(rt_gauge_low(-1) == 0);
-    CHECK(rt_gauge_low(101) == 0);
+    CHECK(rt_gauge_tone(-1) == RT_TONE_NONE);
+    CHECK(rt_gauge_tone(101) == RT_TONE_NONE);
+    CHECK(rt_gauge_tone(0) == RT_TONE_LOW);
+    CHECK(rt_gauge_tone(15) == RT_TONE_LOW);
+    CHECK(rt_gauge_tone(16) == RT_TONE_WARN);
+    CHECK(rt_gauge_tone(30) == RT_TONE_WARN);
+    CHECK(rt_gauge_tone(31) == RT_TONE_OK);
+    CHECK(rt_gauge_tone(100) == RT_TONE_OK);
+}
+
+static void test_slider_pick(void)
+{
+    CHECK(rt_slider_pick(100, 100, 60, 4) == 0);
+    CHECK(rt_slider_pick(129, 100, 60, 4) == 0);
+    CHECK(rt_slider_pick(131, 100, 60, 4) == 1);
+    CHECK(rt_slider_pick(160, 100, 60, 4) == 1);
+    CHECK(rt_slider_pick(280, 100, 60, 4) == 3);
+    CHECK(rt_slider_pick(400, 100, 60, 4) == 3);
+    CHECK(rt_slider_pick(10, 100, 60, 4) == 0);
+    CHECK(rt_slider_pick(200, 100, 0, 4) == 0);
 }
 
 static void test_version_cmp(void)
@@ -249,7 +263,8 @@ int main(void)
     test_battery_alert_bounds();
     test_battery_alert_invalid();
     test_gauge_fill();
-    test_gauge_low();
+    test_gauge_tone();
+    test_slider_pick();
     test_version_cmp();
     test_json_string();
     test_json_asset_url();
