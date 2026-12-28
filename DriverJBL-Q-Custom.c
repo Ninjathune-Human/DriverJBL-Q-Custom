@@ -12,8 +12,6 @@
 #include <shellapi.h>
 #include <strsafe.h>
 #include <dbt.h>
-#include <uxtheme.h>
-#include <vsstyle.h>
 
 #include "proto.h"
 #include "dongle.h"
@@ -455,7 +453,7 @@ typedef struct {
     int dpi, h, check_w, left;
 } MenuMetrics;
 
-/* Geometrie du curseur retenue au dessin, en coordonnees ecran, pour interpreter le clic. */
+/* Geometrie du curseur a l'ecran, retenue au survol, pour interpreter le clic. */
 static RECT g_slider_screen;
 static int  g_slider_x0, g_slider_step;
 static BOOL g_slider_valid;
@@ -497,18 +495,12 @@ static int text_width(HDC dc, HFONT font, const wchar_t *text)
     return size.cx;
 }
 
-/* Fond du menu repeint a chaque dessin : un texte redessine par-dessus lui-meme s'epaissirait.
+/* Fond repeint a chaque dessin : un texte redessine par-dessus lui-meme s'epaissirait.
+   Un menu qui contient des lignes dessinees est rendu en style classique, sur COLOR_MENU.
    La surbrillance au survol (ODS_SELECTED) n'est pas dessinee. */
 static void menu_background(HDC dc, const RECT *rc)
 {
-    HTHEME theme = OpenThemeData(g_hwnd, L"MENU");
-
-    if (theme) {
-        DrawThemeBackground(theme, dc, MENU_POPUPBACKGROUND, 0, rc, NULL);
-        CloseThemeData(theme);
-    } else {
-        FillRect(dc, rc, GetSysColorBrush(COLOR_MENU));
-    }
+    FillRect(dc, rc, GetSysColorBrush(COLOR_MENU));
 }
 
 /* Disque plein centre en (x, y). */
@@ -628,8 +620,6 @@ static void slider_draw(const DRAWITEMSTRUCT *di, const MenuMetrics *m)
     int level = (int)di->itemData;   /* niveau fige a l'ouverture du menu */
     SliderBox b;
     RECT line, label;
-    POINT first;
-    HWND menu_wnd;
     int i, x, y, x0, label_top;
 
     slider_box(dc, m, &b);
@@ -651,18 +641,6 @@ static void slider_draw(const DRAWITEMSTRUCT *di, const MenuMetrics *m)
         DrawTextW(dc, LEVEL_NAMES[i], -1, &label, DT_SINGLELINE | DT_TOP | DT_CENTER | DT_NOPREFIX);
     }
 
-    /* Geometrie a l'ecran, pour retrouver le cran vise au clic. */
-    menu_wnd = WindowFromDC(dc);
-    if (menu_wnd) {
-        g_slider_screen = di->rcItem;
-        MapWindowPoints(menu_wnd, NULL, (LPPOINT)&g_slider_screen, 2);
-        first.x = x0;
-        first.y = y;
-        MapWindowPoints(menu_wnd, NULL, &first, 1);
-        g_slider_x0 = first.x;
-        g_slider_step = b.step;
-        g_slider_valid = TRUE;
-    }
 }
 
 static void owner_draw(const DRAWITEMSTRUCT *di)
@@ -682,6 +660,32 @@ static void owner_draw(const DRAWITEMSTRUCT *di)
     SelectObject(dc, old);
     RestoreDC(dc, saved);
     DeleteObject(m.font);
+}
+
+/* Ligne du curseur survolee (souris ou clavier) : sa position a l'ecran, pour retrouver
+   le cran vise au clic. */
+static void slider_locate(HMENU menu)
+{
+    int i, count = GetMenuItemCount(menu);
+    MenuMetrics m;
+    SliderBox b;
+    RECT rc;
+    HDC dc;
+
+    for (i = 0; i < count; i++)
+        if (GetMenuItemID(menu, i) == IDM_SLIDER) break;
+    if (i >= count || !GetMenuItemRect(NULL, menu, (UINT)i, &rc)) return;
+    dc = GetDC(g_hwnd);
+    if (!dc) return;
+    if (menu_metrics(dc, &m)) {
+        slider_box(dc, &m, &b);
+        g_slider_screen = rc;
+        g_slider_x0 = rc.left + b.first;
+        g_slider_step = b.step;
+        g_slider_valid = TRUE;
+        DeleteObject(m.font);
+    }
+    ReleaseDC(g_hwnd, dc);
 }
 
 /* ---- Menu ---- */
@@ -784,6 +788,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (lp >= 0) battery_apply((int)lp);   /* niveau porte par la notification */
             else battery_refresh();
         }
+        return 0;
+    }
+    if (msg == WM_MENUSELECT) {
+        if (LOWORD(wp) == IDM_SLIDER && lp) slider_locate((HMENU)lp);
         return 0;
     }
     if (msg == WM_MEASUREITEM) {

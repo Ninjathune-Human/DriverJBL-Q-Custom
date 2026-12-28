@@ -30,7 +30,7 @@ if errorlevel 1 exit /b 1
 rc /nologo /fo DriverJBL-Q-Custom.res DriverJBL-Q-Custom.rc
 if errorlevel 1 exit /b 1
 
-cl /nologo /O1 /MT /W4 /WX /I. /DAPP_VERSION=\"%APP_VERSION%\" DriverJBL-Q-Custom.c dongle.c update.c DriverJBL-Q-Custom.res /Fe:DriverJBL-Q-Custom.exe /Fo:.\ /link /MANIFEST:NO /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib hid.lib setupapi.lib winhttp.lib uxtheme.lib gdi32.lib
+cl /nologo /O1 /MT /W4 /WX /I. /DAPP_VERSION=\"%APP_VERSION%\" DriverJBL-Q-Custom.c dongle.c update.c DriverJBL-Q-Custom.res /Fe:DriverJBL-Q-Custom.exe /Fo:.\ /link /MANIFEST:NO /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib hid.lib setupapi.lib winhttp.lib gdi32.lib
 if errorlevel 1 exit /b 1
 
 for %%f in (DriverJBL-Q-Custom.exe) do echo DriverJBL-Q-Custom.exe %APP_VERSION% : %%~zf octets
