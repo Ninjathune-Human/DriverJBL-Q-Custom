@@ -37,10 +37,12 @@
 #define ICON_TRAY_DARK   2              /* casque blanc : barre des taches sombre */
 #define ICON_TRAY_LIGHT  3              /* casque fonce : barre des taches claire */
 #define DEFAULT_LEVEL    2              /* Moyen */
-#define GAUGE_RED        RGB(0xC4, 0x2B, 0x1C)   /* jauge au seuil d'alerte */
+#define GAUGE_GREEN      RGB(0x10, 0x7C, 0x10)   /* jauge au-dessus de 30 % */
+#define GAUGE_ORANGE     RGB(0xF7, 0x63, 0x0C)   /* jauge de 16 a 30 % */
+#define GAUGE_RED        RGB(0xC4, 0x2B, 0x1C)   /* jauge a 15 % ou moins */
 
 enum { IDM_LEVEL0 = 100, IDM_LEVEL1, IDM_LEVEL2, IDM_LEVEL3, IDM_AUTOSTART, IDM_QUIT,
-       IDM_SPATIAL, IDM_UPDATE, IDM_GAUGE };
+       IDM_SPATIAL, IDM_UPDATE, IDM_GAUGE, IDM_SLIDER };
 
 enum { ST_NO_DONGLE, ST_HEADSET_OFF, ST_HEADSET_ON };
 
@@ -445,105 +447,170 @@ static void update_done(int r)
                MB_ICONINFORMATION);
 }
 
-/* ---- Jauge de batterie (premiere ligne du menu, dessinee par l'appli) ---- */
+/* ---- Lignes dessinees du menu : jauge de batterie et curseur des niveaux ---- */
 
-/* Disposition calculee depuis la police des menus a la resolution de l'ecran. */
+/* Police et mesures des menus a la resolution de l'ecran. */
 typedef struct {
     HFONT font;
-    int left, text_w, gap, bar_w, bar_h, gap2, pct_w, right, height, width, check_w;
-} Gauge;
+    int dpi, h, check_w, left;
+} MenuMetrics;
 
-static BOOL gauge_layout(HDC dc, Gauge *g)
+/* Geometrie du curseur retenue au dessin, en coordonnees ecran, pour interpreter le clic. */
+static RECT g_slider_screen;
+static int  g_slider_x0, g_slider_step;
+static BOOL g_slider_valid;
+
+static BOOL menu_metrics(HDC dc, MenuMetrics *m)
 {
     NONCLIENTMETRICSW ncm;
     TEXTMETRICW tm;
-    SIZE size;
     HFONT old;
     UINT dpi = GetDpiForWindow(g_hwnd);
-    int h;
 
     if (dpi == 0) dpi = 96;
-    ZeroMemory(g, sizeof(*g));
+    ZeroMemory(m, sizeof(*m));
     ZeroMemory(&ncm, sizeof(ncm));
     ncm.cbSize = (UINT)sizeof(ncm);
     if (!SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0, dpi)) return FALSE;
-    g->font = CreateFontIndirectW(&ncm.lfMenuFont);
-    if (!g->font) return FALSE;
-    old = (HFONT)SelectObject(dc, g->font);
+    m->font = CreateFontIndirectW(&ncm.lfMenuFont);
+    if (!m->font) return FALSE;
+    old = (HFONT)SelectObject(dc, m->font);
     GetTextMetricsW(dc, &tm);
-    h = tm.tmHeight;
-    GetTextExtentPoint32W(dc, STATE_NAMES[ST_HEADSET_ON], (int)wcslen(STATE_NAMES[ST_HEADSET_ON]), &size);
-    g->text_w = size.cx;
-    GetTextExtentPoint32W(dc, L"100 %", 5, &size);
-    g->pct_w = size.cx;
     SelectObject(dc, old);
-
-    g->check_w = GetSystemMetricsForDpi(SM_CXMENUCHECK, dpi);
-    g->left = 2 * g->check_w + 2;              /* aligne sur le texte des autres lignes */
-    g->gap = h;
-    g->bar_w = 5 * h;
-    g->bar_h = h / 2 > 4 ? h / 2 : 4;
-    g->gap2 = h / 2;
-    g->right = h;
-    g->height = h + MulDiv(8, (int)dpi, 96);
-    g->width = g->left + g->text_w + g->gap + g->bar_w + g->gap2 + g->pct_w + g->right;
+    m->dpi = (int)dpi;
+    m->h = tm.tmHeight;
+    m->check_w = GetSystemMetricsForDpi(SM_CXMENUCHECK, dpi);
+    /* Aligne sur le texte des autres lignes (recale d'apres une capture a 100 %). */
+    m->left = 2 * m->check_w - MulDiv(11, m->dpi, 96);
+    if (m->left < 0) m->left = 0;
     return TRUE;
 }
 
-static void gauge_measure(MEASUREITEMSTRUCT *mi)
+static int text_width(HDC dc, HFONT font, const wchar_t *text)
+{
+    SIZE size;
+    HFONT old = (HFONT)SelectObject(dc, font);
+
+    size.cx = 0;
+    GetTextExtentPoint32W(dc, text, (int)wcslen(text), &size);
+    SelectObject(dc, old);
+    return size.cx;
+}
+
+/* Fond du menu repeint a chaque dessin : un texte redessine par-dessus lui-meme s'epaissirait.
+   La surbrillance au survol (ODS_SELECTED) n'est pas dessinee. */
+static void menu_background(HDC dc, const RECT *rc)
+{
+    HTHEME theme = OpenThemeData(g_hwnd, L"MENU");
+
+    if (theme) {
+        DrawThemeBackground(theme, dc, MENU_POPUPBACKGROUND, 0, rc, NULL);
+        CloseThemeData(theme);
+    } else {
+        FillRect(dc, rc, GetSysColorBrush(COLOR_MENU));
+    }
+}
+
+/* Disque plein centre en (x, y). */
+static void draw_dot(HDC dc, int x, int y, int r, COLORREF color)
+{
+    HBRUSH brush = CreateSolidBrush(color);
+    HGDIOBJ old_brush, old_pen;
+
+    if (!brush) return;
+    old_brush = SelectObject(dc, brush);
+    old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+    Ellipse(dc, x - r, y - r, x + r + 1, y + r + 1);
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
+    DeleteObject(brush);
+}
+
+/* Jauge : "Casque connecte", barre, pourcentage. */
+typedef struct { int text_w, bar_w, bar_h, pct_w, width, height; } GaugeBox;
+
+static void gauge_box(HDC dc, const MenuMetrics *m, GaugeBox *g)
+{
+    g->text_w = text_width(dc, m->font, STATE_NAMES[ST_HEADSET_ON]);
+    g->pct_w = text_width(dc, m->font, L"100 %");
+    g->bar_w = 5 * m->h;
+    g->bar_h = m->h / 2 > 4 ? m->h / 2 : 4;
+    g->width = m->left + g->text_w + m->h + g->bar_w + m->h / 2 + g->pct_w + m->h;
+    g->height = m->h + MulDiv(8, m->dpi, 96);
+}
+
+/* Curseur : un cran par niveau, libelle centre sous chaque cran. Positions relatives a la ligne. */
+typedef struct { int label_w, step, first, pad, width, height; } SliderBox;
+
+static void slider_box(HDC dc, const MenuMetrics *m, SliderBox *b)
+{
+    int i, w;
+
+    b->label_w = 0;
+    for (i = 0; i <= RT_LEVEL_MAX; i++) {
+        w = text_width(dc, m->font, LEVEL_NAMES[i]);
+        if (w > b->label_w) b->label_w = w;
+    }
+    b->step = b->label_w + m->h;
+    b->first = m->left + b->label_w / 2;
+    b->pad = MulDiv(4, m->dpi, 96);
+    b->width = m->left + RT_LEVEL_MAX * b->step + b->label_w + m->h;
+    b->height = 2 * m->h + 3 * b->pad;
+}
+
+static void owner_measure(MEASUREITEMSTRUCT *mi)
 {
     HDC dc = GetDC(g_hwnd);
-    Gauge g;
+    MenuMetrics m;
+    GaugeBox g;
+    SliderBox b;
+    int width, height;
 
     if (!dc) return;
-    if (gauge_layout(dc, &g)) {
+    if (menu_metrics(dc, &m)) {
+        if (mi->itemID == IDM_GAUGE) {
+            gauge_box(dc, &m, &g);
+            width = g.width;
+            height = g.height;
+        } else {
+            slider_box(dc, &m, &b);
+            width = b.width;
+            height = b.height;
+        }
         /* Windows ajoute lui-meme la largeur d'une coche. */
-        mi->itemWidth = (UINT)(g.width > g.check_w ? g.width - g.check_w : g.width);
-        mi->itemHeight = (UINT)g.height;
-        DeleteObject(g.font);
+        mi->itemWidth = (UINT)(width > m.check_w ? width - m.check_w : width);
+        mi->itemHeight = (UINT)height;
+        DeleteObject(m.font);
     }
     ReleaseDC(g_hwnd, dc);
 }
 
-static void gauge_draw(const DRAWITEMSTRUCT *di)
+static void gauge_draw(const DRAWITEMSTRUCT *di, const MenuMetrics *m)
 {
     HDC dc = di->hDC;
     int level = (int)di->itemData;   /* niveau fige a l'ouverture du menu */
-    Gauge g;
-    HTHEME theme;
-    HFONT old;
+    int tone = rt_gauge_tone(level);
+    GaugeBox g;
     HBRUSH brush;
     RECT text, bar, fill;
     wchar_t pct[16];
     int top;
 
-    if (!gauge_layout(dc, &g)) return;
-
-    /* Fond du menu repeint a chaque dessin : un texte redessine par-dessus lui-meme s'epaissirait.
-       L'etat survole (ODS_SELECTED) est ignore : la ligne n'est pas une commande. */
-    theme = OpenThemeData(g_hwnd, L"MENU");
-    if (theme) {
-        DrawThemeBackground(theme, dc, MENU_POPUPBACKGROUND, 0, &di->rcItem, NULL);
-        CloseThemeData(theme);
-    } else {
-        FillRect(dc, &di->rcItem, GetSysColorBrush(COLOR_MENU));
-    }
-
-    old = (HFONT)SelectObject(dc, g.font);
-    SetBkMode(dc, TRANSPARENT);
+    gauge_box(dc, m, &g);
     SetTextColor(dc, GetSysColor(COLOR_MENUTEXT));
     text = di->rcItem;
-    text.left += g.left;
+    text.left += m->left;
     DrawTextW(dc, STATE_NAMES[ST_HEADSET_ON], -1, &text, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
 
     top = (di->rcItem.top + di->rcItem.bottom - g.bar_h) / 2;
-    SetRect(&bar, text.left + g.text_w + g.gap, top, text.left + g.text_w + g.gap + g.bar_w, top + g.bar_h);
+    SetRect(&bar, text.left + g.text_w + m->h, top, text.left + g.text_w + m->h + g.bar_w, top + g.bar_h);
     FrameRect(dc, &bar, GetSysColorBrush(COLOR_GRAYTEXT));
     fill = bar;
     InflateRect(&fill, -2, -2);
     fill.right = fill.left + rt_gauge_fill(level, fill.right - fill.left);
     if (fill.right > fill.left && fill.bottom > fill.top) {
-        brush = CreateSolidBrush(rt_gauge_low(level) ? GAUGE_RED : GetSysColor(COLOR_MENUTEXT));
+        brush = CreateSolidBrush(tone == RT_TONE_LOW ? GAUGE_RED
+                                 : tone == RT_TONE_WARN ? GAUGE_ORANGE : GAUGE_GREEN);
         if (brush) {
             FillRect(dc, &fill, brush);
             DeleteObject(brush);
@@ -551,36 +618,105 @@ static void gauge_draw(const DRAWITEMSTRUCT *di)
     }
 
     StringCchPrintfW(pct, ARRAYSIZE(pct), L"%d %%", level);
-    text.left = bar.right + g.gap2;
+    text.left = bar.right + m->h / 2;
     DrawTextW(dc, pct, -1, &text, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+}
+
+static void slider_draw(const DRAWITEMSTRUCT *di, const MenuMetrics *m)
+{
+    HDC dc = di->hDC;
+    int level = (int)di->itemData;   /* niveau fige a l'ouverture du menu */
+    SliderBox b;
+    RECT line, label;
+    POINT first;
+    HWND menu_wnd;
+    int i, x, y, x0, label_top;
+
+    slider_box(dc, m, &b);
+    x0 = di->rcItem.left + b.first;
+    y = di->rcItem.top + b.pad + m->h / 2;
+    label_top = di->rcItem.top + 2 * b.pad + m->h;
+
+    SetRect(&line, x0, y - 1, x0 + RT_LEVEL_MAX * b.step, y + 1);
+    FillRect(dc, &line, GetSysColorBrush(COLOR_GRAYTEXT));
+    for (i = 0; i <= RT_LEVEL_MAX; i++) {
+        x = x0 + i * b.step;
+        if (i == level)
+            draw_dot(dc, x, y, m->h / 3 > 4 ? m->h / 3 : 4, GetSysColor(COLOR_MENUTEXT));
+        else
+            draw_dot(dc, x, y, m->h / 6 > 2 ? m->h / 6 : 2, GetSysColor(COLOR_GRAYTEXT));
+        /* Niveau actif dans la couleur du texte, les autres en gris (meme graisse : rien ne bouge). */
+        SetTextColor(dc, GetSysColor(i == level ? COLOR_MENUTEXT : COLOR_GRAYTEXT));
+        SetRect(&label, x - b.step / 2, label_top, x + b.step / 2, label_top + m->h);
+        DrawTextW(dc, LEVEL_NAMES[i], -1, &label, DT_SINGLELINE | DT_TOP | DT_CENTER | DT_NOPREFIX);
+    }
+
+    /* Geometrie a l'ecran, pour retrouver le cran vise au clic. */
+    menu_wnd = WindowFromDC(dc);
+    if (menu_wnd) {
+        g_slider_screen = di->rcItem;
+        MapWindowPoints(menu_wnd, NULL, (LPPOINT)&g_slider_screen, 2);
+        first.x = x0;
+        first.y = y;
+        MapWindowPoints(menu_wnd, NULL, &first, 1);
+        g_slider_x0 = first.x;
+        g_slider_step = b.step;
+        g_slider_valid = TRUE;
+    }
+}
+
+static void owner_draw(const DRAWITEMSTRUCT *di)
+{
+    HDC dc = di->hDC;
+    MenuMetrics m;
+    HFONT old;
+    int saved;
+
+    if (!menu_metrics(dc, &m)) return;
+    saved = SaveDC(dc);
+    menu_background(dc, &di->rcItem);
+    old = (HFONT)SelectObject(dc, m.font);
+    SetBkMode(dc, TRANSPARENT);
+    if (di->itemID == IDM_GAUGE) gauge_draw(di, &m);
+    else slider_draw(di, &m);
     SelectObject(dc, old);
-    DeleteObject(g.font);
+    RestoreDC(dc, saved);
+    DeleteObject(m.font);
 }
 
 /* ---- Menu ---- */
 
+/* Choisit un niveau de retour de la voix : enregistre, affiche, envoie si le casque est connecte. */
+static void level_set(int level)
+{
+    if (!rt_level_valid(level)) return;
+    g_level = level;
+    settings_save_level(g_level);
+    tray_update();
+    if (g_state == ST_HEADSET_ON) apply_level();
+}
+
 static void menu_show(HWND hwnd)
 {
     HMENU menu;
-    POINT pt;
+    POINT pt, click;
     UINT cmd;
-    int i;
 
     if (g_state == ST_HEADSET_ON) battery_refresh();
     menu = CreatePopupMenu();
     if (!menu) return;
+    g_slider_valid = FALSE;
     /* Casque connecte et niveau connu : ligne dessinee avec la jauge (niveau fige dans l'element).
-       Les commandes gardent leur place quel que soit l'etat. */
+       Les lignes gardent leur place quel que soit l'etat. */
     if (g_state == ST_HEADSET_ON && g_battery >= 0)
         AppendMenuW(menu, MF_OWNERDRAW | MF_DISABLED, IDM_GAUGE, (LPCWSTR)(ULONG_PTR)(UINT)g_battery);
     else
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, STATE_NAMES[g_state]);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    for (i = 0; i <= RT_LEVEL_MAX; i++)
-        AppendMenuW(menu, MF_STRING, (UINT_PTR)(IDM_LEVEL0 + i), LEVEL_NAMES[i]);
-    CheckMenuRadioItem(menu, IDM_LEVEL0, IDM_LEVEL3, (UINT)(IDM_LEVEL0 + g_level), MF_BYCOMMAND);
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Retour de la voix");
+    AppendMenuW(menu, MF_OWNERDRAW, IDM_SLIDER, (LPCWSTR)(ULONG_PTR)(UINT)g_level);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, IDM_SPATIAL, L"Son spatial\u2026");
+    AppendMenuW(menu, MF_STRING, IDM_SPATIAL, L"Param\u00e8tres son de Windows\u2026");
     AppendMenuW(menu, MF_STRING, IDM_UPDATE, L"Rechercher une mise \u00e0 jour");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING | (autostart_enabled() ? MF_CHECKED : MF_UNCHECKED),
@@ -593,11 +729,13 @@ static void menu_show(HWND hwnd)
     PostMessageW(hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
 
-    if (cmd >= IDM_LEVEL0 && cmd <= IDM_LEVEL3) {
-        g_level = (int)cmd - IDM_LEVEL0;
-        settings_save_level(g_level);
-        tray_update();
-        if (g_state == ST_HEADSET_ON) apply_level();
+    if (cmd == IDM_SLIDER) {
+        /* Clic sur la ligne : cran le plus proche. Validation au clavier : niveau suivant. */
+        GetCursorPos(&click);
+        if (g_slider_valid && PtInRect(&g_slider_screen, click))
+            level_set(rt_slider_pick(click.x, g_slider_x0, g_slider_step, RT_LEVEL_MAX + 1));
+        else
+            level_set((g_level + 1) % (RT_LEVEL_MAX + 1));
     } else if (cmd == IDM_SPATIAL) {
         ShellExecuteW(NULL, L"open", L"ms-settings:sound", NULL, NULL, SW_SHOWNORMAL);
     } else if (cmd == IDM_UPDATE) {
@@ -650,16 +788,16 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_MEASUREITEM) {
         MEASUREITEMSTRUCT *mi = (MEASUREITEMSTRUCT *)lp;
-        if (mi && mi->CtlType == ODT_MENU && mi->itemID == IDM_GAUGE) {
-            gauge_measure(mi);
+        if (mi && mi->CtlType == ODT_MENU && (mi->itemID == IDM_GAUGE || mi->itemID == IDM_SLIDER)) {
+            owner_measure(mi);
             return TRUE;
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
     if (msg == WM_DRAWITEM) {
         const DRAWITEMSTRUCT *di = (const DRAWITEMSTRUCT *)lp;
-        if (di && di->CtlType == ODT_MENU && di->itemID == IDM_GAUGE) {
-            gauge_draw(di);
+        if (di && di->CtlType == ODT_MENU && (di->itemID == IDM_GAUGE || di->itemID == IDM_SLIDER)) {
+            owner_draw(di);
             return TRUE;
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
