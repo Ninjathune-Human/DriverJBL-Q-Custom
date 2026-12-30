@@ -453,7 +453,7 @@ typedef struct {
     int dpi, h, check_w, left;
 } MenuMetrics;
 
-/* Geometrie du curseur a l'ecran, retenue au survol, pour interpreter le clic. */
+/* Geometrie du curseur a l'ecran, relevee menu ouvert, pour interpreter clics et glissements. */
 static RECT g_slider_screen;
 static int  g_slider_x0, g_slider_step;
 static BOOL g_slider_valid;
@@ -662,9 +662,8 @@ static void owner_draw(const DRAWITEMSTRUCT *di)
     DeleteObject(m.font);
 }
 
-/* Ligne du curseur survolee (souris ou clavier) : sa position a l'ecran, pour retrouver
-   le cran vise au clic. */
-static void slider_locate(HMENU menu)
+/* Position de la ligne du curseur a l'ecran, menu ouvert, pour retrouver le cran vise. */
+static BOOL slider_locate(HMENU menu)
 {
     int i, count = GetMenuItemCount(menu);
     MenuMetrics m;
@@ -672,11 +671,12 @@ static void slider_locate(HMENU menu)
     RECT rc;
     HDC dc;
 
+    g_slider_valid = FALSE;
     for (i = 0; i < count; i++)
         if (GetMenuItemID(menu, i) == IDM_SLIDER) break;
-    if (i >= count || !GetMenuItemRect(NULL, menu, (UINT)i, &rc)) return;
+    if (i >= count || !GetMenuItemRect(NULL, menu, (UINT)i, &rc)) return FALSE;
     dc = GetDC(g_hwnd);
-    if (!dc) return;
+    if (!dc) return FALSE;
     if (menu_metrics(dc, &m)) {
         slider_box(dc, &m, &b);
         g_slider_screen = rc;
@@ -686,6 +686,7 @@ static void slider_locate(HMENU menu)
         DeleteObject(m.font);
     }
     ReleaseDC(g_hwnd, dc);
+    return g_slider_valid;
 }
 
 /* ---- Menu ---- */
@@ -700,16 +701,97 @@ static void level_set(int level)
     if (g_state == ST_HEADSET_ON) apply_level();
 }
 
+/* Reglage du curseur pendant que le menu est ouvert. */
+static HMENU g_menu;          /* menu ouvert, NULL sinon */
+static HHOOK g_menu_hook;     /* filtre des messages du menu, le temps de son ouverture */
+static BOOL  g_slider_hot;    /* ligne du curseur en surbrillance */
+static BOOL  g_slider_drag;   /* glissement en cours */
+
+/* Applique un niveau sans fermer le menu, puis redessine la seule ligne du curseur
+   (slider_locate doit avoir reussi). */
+static void slider_set(int level)
+{
+    MENUITEMINFOW mii;
+    RECT rc;
+    POINT center;
+    HWND menu_wnd;
+    wchar_t cls[16];
+
+    if (level == g_level) return;
+    level_set(level);
+    ZeroMemory(&mii, sizeof(mii));
+    mii.cbSize = (UINT)sizeof(mii);
+    mii.fMask = MIIM_DATA;
+    mii.dwItemData = (ULONG_PTR)(UINT)level;
+    SetMenuItemInfoW(g_menu, IDM_SLIDER, FALSE, &mii);
+
+    /* Fenetre du menu sous la ligne : elle doit etre un menu (#32768) de ce fil. */
+    center.x = (g_slider_screen.left + g_slider_screen.right) / 2;
+    center.y = (g_slider_screen.top + g_slider_screen.bottom) / 2;
+    menu_wnd = WindowFromPoint(center);
+    if (!menu_wnd || GetWindowThreadProcessId(menu_wnd, NULL) != GetCurrentThreadId()
+        || !GetClassNameW(menu_wnd, cls, (int)ARRAYSIZE(cls)) || lstrcmpW(cls, L"#32768") != 0)
+        return;
+    rc = g_slider_screen;
+    MapWindowPoints(NULL, menu_wnd, (LPPOINT)&rc, 2);
+    InvalidateRect(menu_wnd, &rc, FALSE);
+    UpdateWindow(menu_wnd);
+}
+
+/* Filtre des messages du menu ouvert : les clics, glissements et fleches qui visent la ligne
+   du curseur sont traites ici et consommes, Windows ne ferme donc pas le menu. */
+static LRESULT CALLBACK menu_filter(int code, WPARAM wp, LPARAM lp)
+{
+    const MSG *m = (const MSG *)lp;
+
+    if (code == MSGF_MENU && m && g_menu) {
+        switch (m->message) {
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+            if (slider_locate(g_menu) && PtInRect(&g_slider_screen, m->pt)) {
+                g_slider_drag = TRUE;
+                slider_set(rt_slider_pick(m->pt.x, g_slider_x0, g_slider_step, RT_LEVEL_MAX + 1));
+                return TRUE;
+            }
+            break;
+        case WM_MOUSEMOVE:
+            if (g_slider_drag) {
+                if (m->wParam & MK_LBUTTON)
+                    slider_set(rt_slider_pick(m->pt.x, g_slider_x0, g_slider_step, RT_LEVEL_MAX + 1));
+                else
+                    g_slider_drag = FALSE;
+                return TRUE;
+            }
+            break;
+        case WM_LBUTTONUP:
+            if (g_slider_drag || (slider_locate(g_menu) && PtInRect(&g_slider_screen, m->pt))) {
+                g_slider_drag = FALSE;
+                return TRUE;
+            }
+            break;
+        case WM_KEYDOWN:
+            if (g_slider_hot && (m->wParam == VK_LEFT || m->wParam == VK_RIGHT)) {
+                if (slider_locate(g_menu))
+                    slider_set(rt_slider_step(g_level, m->wParam == VK_LEFT ? -1 : 1, RT_LEVEL_MAX + 1));
+                return TRUE;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    return CallNextHookEx(g_menu_hook, code, wp, lp);
+}
+
 static void menu_show(HWND hwnd)
 {
     HMENU menu;
-    POINT pt, click;
+    POINT pt;
     UINT cmd;
 
     if (g_state == ST_HEADSET_ON) battery_refresh();
     menu = CreatePopupMenu();
     if (!menu) return;
-    g_slider_valid = FALSE;
     /* Casque connecte et niveau connu : ligne dessinee avec la jauge (niveau fige dans l'element).
        Les lignes gardent leur place quel que soit l'etat. */
     if (g_state == ST_HEADSET_ON && g_battery >= 0)
@@ -729,18 +811,20 @@ static void menu_show(HWND hwnd)
 
     GetCursorPos(&pt);
     SetForegroundWindow(hwnd);
+    g_menu = menu;
+    g_slider_valid = FALSE;
+    g_slider_hot = FALSE;
+    g_slider_drag = FALSE;
+    g_menu_hook = SetWindowsHookExW(WH_MSGFILTER, menu_filter, NULL, GetCurrentThreadId());
     cmd = (UINT)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, NULL);
+    if (g_menu_hook) UnhookWindowsHookEx(g_menu_hook);
+    g_menu_hook = NULL;
+    g_menu = NULL;
     PostMessageW(hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
 
-    if (cmd == IDM_SLIDER) {
-        /* Clic sur la ligne : cran le plus proche. Validation au clavier : niveau suivant. */
-        GetCursorPos(&click);
-        if (g_slider_valid && PtInRect(&g_slider_screen, click))
-            level_set(rt_slider_pick(click.x, g_slider_x0, g_slider_step, RT_LEVEL_MAX + 1));
-        else
-            level_set((g_level + 1) % (RT_LEVEL_MAX + 1));
-    } else if (cmd == IDM_SPATIAL) {
+    /* Entree sur la ligne du curseur (IDM_SLIDER) : le menu se ferme, le niveau reste le meme. */
+    if (cmd == IDM_SPATIAL) {
         ShellExecuteW(NULL, L"open", L"ms-settings:sound", NULL, NULL, SW_SHOWNORMAL);
     } else if (cmd == IDM_UPDATE) {
         update_start();
@@ -791,7 +875,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     if (msg == WM_MENUSELECT) {
-        if (LOWORD(wp) == IDM_SLIDER && lp) slider_locate((HMENU)lp);
+        /* Surbrillance suivie pour les fleches gauche et droite du curseur. */
+        g_slider_hot = LOWORD(wp) == IDM_SLIDER && HIWORD(wp) != 0xFFFF && lp != 0;
         return 0;
     }
     if (msg == WM_MEASUREITEM) {
