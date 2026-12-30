@@ -707,15 +707,26 @@ static HHOOK g_menu_hook;     /* filtre des messages du menu, le temps de son ou
 static BOOL  g_slider_hot;    /* ligne du curseur en surbrillance */
 static BOOL  g_slider_drag;   /* glissement en cours */
 
+/* Fenetre du menu ouvert : la fenetre de menu (#32768) de ce fil qui affiche g_menu. */
+static BOOL CALLBACK find_menu_window(HWND wnd, LPARAM out)
+{
+    wchar_t cls[16];
+
+    if (GetClassNameW(wnd, cls, (int)ARRAYSIZE(cls)) && lstrcmpW(cls, L"#32768") == 0
+        && (HMENU)SendMessageW(wnd, MN_GETHMENU, 0, 0) == g_menu) {
+        *(HWND *)out = wnd;
+        return FALSE;
+    }
+    return TRUE;
+}
+
 /* Applique un niveau sans fermer le menu, puis redessine la seule ligne du curseur
    (slider_locate doit avoir reussi). */
 static void slider_set(int level)
 {
     MENUITEMINFOW mii;
     RECT rc;
-    POINT center;
-    HWND menu_wnd;
-    wchar_t cls[16];
+    HWND menu_wnd = NULL;
 
     if (level == g_level) return;
     level_set(level);
@@ -725,13 +736,9 @@ static void slider_set(int level)
     mii.dwItemData = (ULONG_PTR)(UINT)level;
     SetMenuItemInfoW(g_menu, IDM_SLIDER, FALSE, &mii);
 
-    /* Fenetre du menu sous la ligne : elle doit etre un menu (#32768) de ce fil. */
-    center.x = (g_slider_screen.left + g_slider_screen.right) / 2;
-    center.y = (g_slider_screen.top + g_slider_screen.bottom) / 2;
-    menu_wnd = WindowFromPoint(center);
-    if (!menu_wnd || GetWindowThreadProcessId(menu_wnd, NULL) != GetCurrentThreadId()
-        || !GetClassNameW(menu_wnd, cls, (int)ARRAYSIZE(cls)) || lstrcmpW(cls, L"#32768") != 0)
-        return;
+    /* Fenetre du menu retrouvee par son menu, meme si quelque chose la recouvre. */
+    EnumThreadWindows(GetCurrentThreadId(), find_menu_window, (LPARAM)&menu_wnd);
+    if (!menu_wnd) return;
     rc = g_slider_screen;
     MapWindowPoints(NULL, menu_wnd, (LPPOINT)&rc, 2);
     InvalidateRect(menu_wnd, &rc, FALSE);
@@ -748,6 +755,8 @@ static LRESULT CALLBACK menu_filter(int code, WPARAM wp, LPARAM lp)
         switch (m->message) {
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK:
+        case WM_RBUTTONDOWN:     /* menu ouvert avec TPM_RIGHTBUTTON : le clic droit choisit aussi */
+        case WM_RBUTTONDBLCLK:
             if (slider_locate(g_menu) && PtInRect(&g_slider_screen, m->pt)) {
                 g_slider_drag = TRUE;
                 slider_set(rt_slider_pick(m->pt.x, g_slider_x0, g_slider_step, RT_LEVEL_MAX + 1));
@@ -756,7 +765,7 @@ static LRESULT CALLBACK menu_filter(int code, WPARAM wp, LPARAM lp)
             break;
         case WM_MOUSEMOVE:
             if (g_slider_drag) {
-                if (m->wParam & MK_LBUTTON)
+                if (m->wParam & (MK_LBUTTON | MK_RBUTTON))
                     slider_set(rt_slider_pick(m->pt.x, g_slider_x0, g_slider_step, RT_LEVEL_MAX + 1));
                 else
                     g_slider_drag = FALSE;
@@ -764,6 +773,7 @@ static LRESULT CALLBACK menu_filter(int code, WPARAM wp, LPARAM lp)
             }
             break;
         case WM_LBUTTONUP:
+        case WM_RBUTTONUP:
             if (g_slider_drag || (slider_locate(g_menu) && PtInRect(&g_slider_screen, m->pt))) {
                 g_slider_drag = FALSE;
                 return TRUE;
@@ -789,6 +799,7 @@ static void menu_show(HWND hwnd)
     POINT pt;
     UINT cmd;
 
+    if (g_menu) return;   /* menu deja ouvert (clic sur l'icone pendant son affichage) */
     if (g_state == ST_HEADSET_ON) battery_refresh();
     menu = CreatePopupMenu();
     if (!menu) return;
