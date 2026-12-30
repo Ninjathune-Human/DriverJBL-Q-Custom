@@ -150,6 +150,15 @@ static inline int rt_slider_pick(int x, int first, int step, int count)
     return i < count ? i : count - 1;
 }
 
+/* Niveau voisin au clavier : level + delta, borne a 0..count-1. */
+static inline int rt_slider_step(int level, int delta, int count)
+{
+    int next = level + delta;
+
+    if (next < 0) return 0;
+    return next < count ? next : count - 1;
+}
+
 /* ---- Versions "vX.Y.Z" ---- */
 
 /* Lit les trois composants ("v" facultatif, composants absents a 0, texte illisible = 0.0.0). */

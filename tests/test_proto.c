@@ -185,6 +185,15 @@ static void test_slider_pick(void)
     CHECK(rt_slider_pick(200, 100, 0, 4) == 0);
 }
 
+static void test_slider_step(void)
+{
+    CHECK(rt_slider_step(2, 1, 4) == 3);
+    CHECK(rt_slider_step(3, 1, 4) == 3);
+    CHECK(rt_slider_step(0, -1, 4) == 0);
+    CHECK(rt_slider_step(1, -1, 4) == 0);
+    CHECK(rt_slider_step(1, 1, 4) == 2);
+}
+
 static void test_version_cmp(void)
 {
     CHECK(rt_version_cmp("v1.1.10", "v1.1.9") == 1);
@@ -265,6 +274,7 @@ int main(void)
     test_gauge_fill();
     test_gauge_tone();
     test_slider_pick();
+    test_slider_step();
     test_version_cmp();
     test_json_string();
     test_json_asset_url();
