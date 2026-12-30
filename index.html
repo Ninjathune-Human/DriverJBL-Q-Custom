@@ -2,174 +2,42 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>DriverJBL-Q Custom : le retour de la voix du JBL Quantum 600, sans QuantumENGINE</title>
-<meta name="description" content="Petite application Windows qui active le retour de la voix dans le casque JBL Quantum 600 sans fil, le réactive à chaque allumage et affiche la batterie. Moins de 300 Ko, sans pilote.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%231D2733'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23EBEEF1'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>DriverJBL-Q Custom</title>
+<meta name="description" content="DriverJBL-Q Custom : une petite application Windows qui rallume le retour de la voix du casque JBL Quantum 600 sans fil et affiche sa batterie. Moins de 300 Ko, sans pilote.">
 <style>
-:root {
-  --paper: #EBEEF1; --panel: #F6F7F9; --ink: #1D2733; --muted: #4A5563; --line: #A7B0BA; --accent: #2F4FE0;
-  --font: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --paper: #171C22; --panel: #1F252D; --ink: #E6EAEE; --muted: #A9B2BC; --line: #4D5763; --accent: #7B90FF; }
-}
-*, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
-body {
-  margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font);
-  font-size: 1.0625rem; line-height: 1.55;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-}
-.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
-a { color: var(--accent); text-underline-offset: 3px; }
-a:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
-
-header { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; }
-.mark { font-weight: 600; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; white-space: nowrap; }
-header nav a { color: var(--muted); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; padding: 0 4px; white-space: nowrap; }
-header { gap: 16px; }
-@media (max-width: 420px) { .mark, header nav a { font-size: 0.9375rem; } }
-header nav a:hover { color: var(--ink); }
-
-.hero { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 48px; align-items: center; padding: 56px 0 72px; }
-h1 { font-size: clamp(2.75rem, 6vw, 5rem); font-weight: 600; letter-spacing: -0.035em; line-height: 0.98; margin: 0; }
-.lead { font-size: 1.3rem; line-height: 1.4; color: var(--muted); margin: 24px 0 32px; max-width: 32ch; }
-.actions { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
-.btn { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 999px; background: var(--ink); color: var(--paper); font-weight: 500; text-decoration: none; }
-.btn:hover { opacity: .88; }
-.actions a:not(.btn) { min-height: 44px; display: inline-flex; align-items: center; }
-.fine { margin: 16px 0 0; font-size: .9rem; color: var(--muted); }
-.drawing-wrap { max-width: 420px; justify-self: end; width: 100%; }
-
-.drawing { width: 100%; height: auto; display: block; }
-.drawing .panel { fill: var(--panel); stroke: var(--ink); stroke-width: 1.4; }
-.drawing .sep { stroke: var(--line); stroke-width: 1; }
-.drawing .state { font: 400 19px var(--font); fill: var(--muted); }
-.drawing .item { font: 400 20px var(--font); fill: var(--ink); }
-.drawing .track { fill: none; stroke: var(--line); stroke-width: 1; }
-.drawing .fill { fill: #107C10; }
-.drawing .rail { stroke: var(--line); stroke-width: 2; }
-.drawing .notch { fill: var(--line); }
-.drawing .knob { fill: var(--ink); }
-.drawing .label { text-anchor: middle; }
-.drawing .muted { fill: var(--muted); }
-.drawing .check { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .drawing .knob, .drawing .fill { animation: appear .6s ease-out .3s both; }
-  @keyframes appear { from { opacity: .15; } to { opacity: 1; } }
-}
-
-section { padding: 64px 0; border-top: 1px solid var(--line); }
-h2 { font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 12px; }
-.intro { color: var(--muted); max-width: 62ch; margin: 0 0 40px; }
-
-.points { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 40px; }
-.points li { padding: 20px 0 0; border-top: 2px solid var(--ink); }
-.points h3 { font-size: 1.125rem; font-weight: 600; margin: 0 0 8px; }
-.points p { margin: 0; color: var(--muted); }
-
-.steps { counter-reset: step; list-style: none; margin: 0; padding: 0; }
-.steps li { counter-increment: step; display: grid; grid-template-columns: 56px minmax(0, 1fr); padding: 24px 0; border-bottom: 1px solid var(--line); }
-.steps li::before { content: counter(step); font-size: 1.75rem; font-weight: 500; line-height: 1.1; color: var(--accent); }
-.steps li:last-child { border-bottom: 0; }
-.steps h3 { font-size: 1.125rem; font-weight: 600; margin: 0 0 6px; }
-.steps p { margin: 0; color: var(--muted); max-width: 66ch; }
-code { font: 500 .92em ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink); }
-.note { color: var(--muted); max-width: 66ch; margin: 24px 0 0; }
-
-footer { padding: 32px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
-footer p { margin: 0 0 8px; max-width: 70ch; }
-
-@media (max-width: 860px) {
-  .hero { grid-template-columns: 1fr; gap: 40px; padding: 32px 0 48px; }
-  .drawing-wrap { justify-self: start; max-width: 360px; }
-  .points { grid-template-columns: 1fr; gap: 28px; }
-  section { padding: 48px 0; }
-  .steps li { grid-template-columns: 40px minmax(0, 1fr); }
-}
+  :root { color-scheme: light dark; --bg: #f5f4f1; --text: #1c1c1b; --text-2: rgba(28,28,27,.72); --line: rgba(28,28,27,.16); }
+  @media (prefers-color-scheme: dark) { :root { --bg: #121212; --text: #ecebe7; --text-2: rgba(236,235,231,.72); --line: rgba(236,235,231,.16); } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 1.0625rem/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  img { display: block; width: 100%; height: auto; }
+  main { max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font: 600 2rem/1.2 Georgia, "Iowan Old Style", serif; margin: 2rem 0 .5rem; }
+  h2 { font: 600 1.25rem/1.3 Georgia, "Iowan Old Style", serif; margin: 2rem 0 .5rem; }
+  p, li { color: var(--text-2); }
+  ul { padding-left: 1.25rem; }
+  a { color: inherit; }
+  footer { border-top: 1px solid var(--line); margin-top: 3rem; padding-top: 1rem; font-size: .9375rem; color: var(--text-2); }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <a class="mark" href="#">DriverJBL-Q Custom</a>
-    <nav><a href="https://github.com/ninjathune-human/DriverJBL-Q-Custom">Code source sur GitHub</a></nav>
-  </header>
-
-  <main>
-    <div class="hero">
-      <div>
-        <h1>DriverJBL-Q<br>Custom</h1>
-        <p class="lead">Le retour de la voix de votre JBL Quantum 600, rallumé chaque fois que le casque s'allume, et sa batterie dans le menu.</p>
-        <div class="actions">
-          <a class="btn" href="https://github.com/ninjathune-human/DriverJBL-Q-Custom/releases/latest/download/DriverJBL-Q-Custom.exe">Télécharger DriverJBL-Q Custom</a>
-          <a href="#installation">Voir l'installation</a>
-        </div>
-        <p class="fine">DriverJBL-Q-Custom.exe, moins de 300 Ko. Windows 10 et 11, 64 bits.</p>
-      </div>
-      <div class="drawing-wrap">
-<svg class="drawing" viewBox="0 0 480 452" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Menu de l'icône DriverJBL-Q Custom : casque connecté avec une jauge de batterie verte à 80 %, curseur du retour de la voix sur Moyen, paramètres son de Windows, recherche de mise à jour, lancement au démarrage et Quitter">
-<rect class="panel" x="40" y="20" width="400" height="412" rx="14"/>
-<text class="item" x="96" y="68">Casque connecté</text>
-<rect class="track" x="284" y="54" width="80" height="10"/>
-<rect class="fill" x="286" y="56" width="61" height="6"/>
-<text class="item" x="378" y="68">80 %</text>
-<line class="sep" x1="56" y1="92" x2="424" y2="92"/>
-<text class="state" x="96" y="128">Retour de la voix</text>
-<line class="rail" x1="126" y1="160" x2="348" y2="160"/>
-<circle class="notch" cx="126" cy="160" r="3.5"/>
-<circle class="notch" cx="200" cy="160" r="3.5"/>
-<circle class="knob" cx="274" cy="160" r="8"/>
-<circle class="notch" cx="348" cy="160" r="3.5"/>
-<text class="item label muted" x="126" y="196">Éteint</text>
-<text class="item label muted" x="200" y="196">Bas</text>
-<text class="item label" x="274" y="196">Moyen</text>
-<text class="item label muted" x="348" y="196">Haut</text>
-<line class="sep" x1="56" y1="222" x2="424" y2="222"/>
-<text class="item" x="96" y="261">Paramètres son de Windows…</text>
-<text class="item" x="96" y="301">Rechercher une mise à jour</text>
-<line class="sep" x1="56" y1="326" x2="424" y2="326"/>
-<path class="check" d="M68,360 l5,5 l10,-12"/>
-<text class="item" x="96" y="365">Lancer au démarrage de Windows</text>
-<text class="item" x="96" y="405">Quitter</text>
-</svg>
-      </div>
-    </div>
-
-    <section id="principes">
-      <h2>À la place de QuantumENGINE</h2>
-      <p class="intro">Le casque fonctionne avec les pilotes de Windows, mais il ne garde pas le retour de la voix d'un allumage à l'autre. DriverJBL-Q Custom s'en charge et affiche la batterie, rien de plus.</p>
-      <ul class="points">
-        <li><h3>Léger</h3><p>Moins de 300 Ko, contre 612 Mo pour QuantumENGINE. Aucun minuteur : au repos, il n'utilise pas le processeur.</p></li>
-        <li><h3>Automatique</h3><p>Il démarre avec Windows, attend le casque, puis renvoie le niveau choisi : Éteint, Bas, Moyen ou Haut. Le menu affiche la batterie en jauge colorée, rouge à 15 % ou moins, et une bulle prévient à ce seuil.</p></li>
-        <li><h3>Sans pilote</h3><p>Aucun pilote, aucun service, aucun traitement du son, aucun droit administrateur. Les mises à jour se font depuis le menu, seulement quand vous le demandez.</p></li>
-      </ul>
-    </section>
-
-    <section id="installation">
-      <h2>Installation</h2>
-      <p class="intro">Windows 10 ou 11, casque Quantum 600 avec son dongle 2,4 GHz branché.</p>
-      <ol class="steps">
-        <li><div><h3>Télécharger DriverJBL-Q Custom</h3><p>Récupérez <a href="https://github.com/ninjathune-human/DriverJBL-Q-Custom/releases/latest/download/DriverJBL-Q-Custom.exe">DriverJBL-Q-Custom.exe</a>, ou ouvrez la <a href="https://github.com/ninjathune-human/DriverJBL-Q-Custom/releases/latest">page des versions</a>.</p></div></li>
-        <li><div><h3>Le lancer</h3><p>L'exécutable n'étant pas signé, un écran bleu SmartScreen peut apparaître : Informations complémentaires, puis Exécuter quand même. DriverJBL-Q Custom se copie alors dans <code>%LOCALAPPDATA%\Programs\DriverJBL-Q Custom</code>, remplace une version déjà lancée et démarrera avec Windows. Le fichier téléchargé peut ensuite être supprimé.</p></div></li>
-        <li><div><h3>Choisir le niveau</h3><p>Un clic sur l'icône ouvre le menu, éventuellement sous la flèche des icônes cachées. La première ligne indique l'état du casque et sa batterie, en jauge. Un clic sur un cran du curseur Retour de la voix choisit le niveau. Au premier lancement, le niveau est Moyen et le lancement au démarrage de Windows est activé : vous pouvez changer l'un et l'autre.</p></div></li>
-        <li><div><h3>Mettre à jour</h3><p>Rechercher une mise à jour, dans le menu, installe la dernière version et relance l'application. Rien n'est vérifié sans votre demande.</p></div></li>
-      </ol>
-      <p class="note">Quand le dongle est branché, Windows peut afficher une petite fenêtre JBL qui propose QuantumENGINE. Avec DriverJBL-Q Custom, elle est inutile : vous pouvez la fermer. Pour désinstaller, décochez le lancement au démarrage, choisissez Quitter, puis supprimez le dossier d'installation.</p>
-      <p class="note">Le retour de la voix et la lecture de la batterie ont été vérifiés sur un casque Quantum 600.</p>
-    </section>
-  </main>
-
-  <footer>
-    <p>Protocole établi en analysant JBL QuantumENGINE pour l'interopérabilité, sans reprendre son code, et vérifié sur matériel par le projet <a href="https://github.com/umarabdullah23/jbl-quantum-engine-linux">jbl-quantum-engine-linux</a>. Licence MIT.</p>
-    <p>JBL et Quantum sont des marques de HARMAN. DriverJBL-Q Custom est un projet indépendant, non affilié à HARMAN.</p>
-  </footer>
-</div>
+<img src="banner.png" alt="DriverJBL-Q Custom, le retour de la voix du JBL Quantum 600, léger et automatique" width="1280" height="320">
+<main>
+  <h1>DriverJBL-Q Custom</h1>
+  <p>Une petite application Windows qui remplace JBL QuantumENGINE pour le casque JBL Quantum 600 sans fil&nbsp;: elle rallume le retour de la voix à chaque allumage du casque et affiche sa batterie. Moins de 300&nbsp;Ko au lieu de 612&nbsp;Mo.</p>
+  <p><a href="https://github.com/ninjathune-human/DriverJBL-Q-Custom/releases/latest/download/DriverJBL-Q-Custom.exe"><strong>Télécharger DriverJBL-Q Custom</strong></a>, pour Windows 10 et 11 en 64 bits.</p>
+  <h2>Ce que fait l'application</h2>
+  <ul>
+    <li>Le retour de la voix (sidetone) est renvoyé au casque à chaque connexion, au niveau choisi sur le curseur du menu&nbsp;: Éteint, Bas, Moyen ou Haut.</li>
+    <li>La batterie s'affiche en jauge dans le menu&nbsp;: verte, orange de 16 à 30&nbsp;%, rouge à 15&nbsp;% ou moins, et une bulle prévient à ce seuil.</li>
+    <li>Paramètres son de Windows ouvre la page Son de Windows, où se règlent la sortie et le son spatial.</li>
+    <li>Rechercher une mise à jour installe la dernière version depuis GitHub, seulement quand vous le demandez.</li>
+    <li>Aucun pilote, aucun service, aucun droit administrateur&nbsp;; au repos, l'application n'utilise pas le processeur.</li>
+  </ul>
+  <h2>Installation</h2>
+  <p>Lancez le fichier téléchargé. L'exécutable n'étant pas signé, Windows peut afficher un écran SmartScreen&nbsp;: Informations complémentaires, puis Exécuter quand même. L'application se copie dans %LOCALAPPDATA%\Programs\DriverJBL-Q Custom, démarre ensuite avec Windows et place son icône dans la zone de notification, éventuellement sous la flèche des icônes cachées. Le fichier téléchargé peut alors être supprimé.</p>
+  <p>Pour désinstaller&nbsp;: décochez Lancer au démarrage de Windows, choisissez Quitter, puis supprimez le dossier d'installation.</p>
+  <footer>Licence&nbsp;: MIT. Code source sur <a href="https://github.com/ninjathune-human/DriverJBL-Q-Custom">GitHub</a>. JBL et Quantum sont des marques de HARMAN&nbsp;; DriverJBL-Q Custom est un projet indépendant, non affilié à HARMAN.</footer>
+</main>
 </body>
 </html>

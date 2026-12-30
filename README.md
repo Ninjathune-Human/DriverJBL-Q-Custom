@@ -20,7 +20,7 @@ Petite application Windows qui remplace JBL QuantumENGINE pour le casque **JBL Q
 
 ### Licences
 
-Code sous licence [MIT](LICENSE). Police de la bannière et de la page : Instrument Sans, SIL Open Font License. JBL et Quantum sont des marques de HARMAN ; DriverJBL-Q Custom est un projet indépendant, non affilié à HARMAN.
+Code sous licence [MIT](LICENSE). Polices de la bannière : Fraunces et Inter, SIL Open Font License. JBL et Quantum sont des marques de HARMAN ; DriverJBL-Q Custom est un projet indépendant, non affilié à HARMAN.
 
 ## English
 
@@ -40,4 +40,4 @@ A small Windows app that replaces JBL QuantumENGINE for the **JBL Quantum 600** 
 
 ### Licenses
 
-Code under the [MIT](LICENSE) license. Banner and page font: Instrument Sans, SIL Open Font License. JBL and Quantum are trademarks of HARMAN; DriverJBL-Q Custom is an independent project, not affiliated with HARMAN.
+Code under the [MIT](LICENSE) license. Banner fonts: Fraunces and Inter, SIL Open Font License. JBL and Quantum are trademarks of HARMAN; DriverJBL-Q Custom is an independent project, not affiliated with HARMAN.
